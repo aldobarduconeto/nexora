@@ -3,6 +3,7 @@ import 'package:nexora/src/utils/app_text.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:nexora/src/utils/app_locale.dart';
+import 'package:nexora/src/services/app_lock_service.dart';
 import 'package:nexora/src/services/conversation_tabs_service.dart';
 import 'package:nexora/src/services/local_data_service.dart';
 import 'package:nexora/src/services/notification_service.dart';
@@ -16,6 +17,7 @@ import 'package:nexora/src/views/settings.dart';
 import 'package:nexora/src/views/sign_in.dart';
 import 'package:nexora/src/views/welcome_permissions_view.dart';
 import 'package:nexora/src/views/widgets/adaptive_workspace.dart';
+import 'package:nexora/src/views/widgets/app_lock_overlay.dart';
 import 'package:nexora/src/views/widgets/app_theme.dart';
 import 'package:nexora/src/views/widgets/integrated_header_bar.dart';
 import 'package:nexora/src/views/widgets/push_notification_banner.dart';
@@ -31,6 +33,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   final _user = LocalDataService.instance;
   final _permissions = PermissionService.instance;
   final _tabs = ConversationTabsService.instance;
+  final _appLock = AppLockService.instance;
   late Future<bool> _initialization;
   int _index = 0;
 
@@ -41,6 +44,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     _settings.addListener(_refresh);
     _user.addListener(_refresh);
     _tabs.addListener(_refresh);
+    _appLock.addListener(_refresh);
     _initialization = _initialize();
   }
 
@@ -50,6 +54,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     _settings.removeListener(_refresh);
     _user.removeListener(_refresh);
     _tabs.removeListener(_refresh);
+    _appLock.removeListener(_refresh);
     super.dispose();
   }
 
@@ -57,11 +62,20 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _permissions.refreshPermissions();
+    } else if ((state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden) &&
+        _settings.settings.biometricsEnabled &&
+        _settings.settings.autoLockOnBackground &&
+        _appLock.hasPin) {
+      _appLock.lockNow();
     }
   }
 
   Future<bool> _initialize() async {
     await _settings.load();
+    await _appLock.initialize(
+      lockOnStartup: _settings.settings.biometricsEnabled,
+    );
     await ScheduledMessageService.instance.load();
     await _permissions.initializeAndRequestOnFirstLaunch();
     await NotificationService.instance.initialize();
@@ -379,6 +393,16 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                         _settings.updateSetting((s) => s.copyWith(stealthMode: !s.stealthMode));
                       },
                     ),
+                    if (_appLock.hasPin)
+                      (
+                        id: 'lock_now',
+                        title: 'Bloquear Cofre Nexora Agora (Ctrl+L)',
+                        icon: Icons.lock_rounded,
+                        action: () {
+                          Navigator.pop(dialogCtx);
+                          _appLock.lockNow();
+                        },
+                      ),
                     (
                       id: 'chave',
                       title: 'Copiar meu código de contato P2P',
@@ -623,16 +647,23 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           child: CallbackShortcuts(
             bindings: <ShortcutActivator, VoidCallback>{
               const SingleActivator(LogicalKeyboardKey.keyK, control: true): () {
-                _showQuickSearchDialog(context);
+                if (!_appLock.isLocked) _showQuickSearchDialog(context);
               },
               const SingleActivator(LogicalKeyboardKey.keyK, meta: true): () {
-                _showQuickSearchDialog(context);
+                if (!_appLock.isLocked) _showQuickSearchDialog(context);
+              },
+              const SingleActivator(LogicalKeyboardKey.keyL, control: true): () {
+                if (_appLock.hasPin) _appLock.lockNow();
+              },
+              const SingleActivator(LogicalKeyboardKey.keyL, meta: true): () {
+                if (_appLock.hasPin) _appLock.lockNow();
               },
             },
             child: Stack(
               children: [
                 child!,
                 const PushNotificationBanner(),
+                if (_appLock.isLocked) const Positioned.fill(child: AppLockOverlay()),
               ],
             ),
           ),
@@ -805,6 +836,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
                 onToggleTheme: () => _settings.updateSetting(
                   (st) => st.copyWith(isDarkMode: !st.isDarkMode),
                 ),
+                onLockApp: _appLock.hasPin ? _appLock.lockNow : null,
                 isDarkMode: s.isDarkMode,
               ),
             Expanded(
@@ -888,6 +920,7 @@ class _ModernActivityRail extends StatelessWidget {
     required this.onOpenVault,
     required this.onToggleTheme,
     required this.isDarkMode,
+    this.onLockApp,
   });
 
   final int selectedIndex;
@@ -895,6 +928,7 @@ class _ModernActivityRail extends StatelessWidget {
   final bool extended;
   final VoidCallback onOpenVault;
   final VoidCallback onToggleTheme;
+  final VoidCallback? onLockApp;
   final bool isDarkMode;
 
   @override
@@ -943,6 +977,12 @@ class _ModernActivityRail extends StatelessWidget {
                   icon: const Icon(Icons.bookmark_outline_rounded),
                   onPressed: onOpenVault,
                 ),
+                if (onLockApp != null)
+                  IconButton(
+                    tooltip: 'Bloquear cofre agora (Ctrl+L)',
+                    icon: const Icon(Icons.lock_outline_rounded),
+                    onPressed: onLockApp,
+                  ),
                 IconButton(
                   tooltip: isDarkMode ? 'Tema claro' : 'Tema escuro',
                   icon: Icon(

@@ -18,7 +18,7 @@ class Message {
   final Map<String, List<String>> reactions; // emoji -> lista de userIds
   final bool isPinned;
   final bool isStarred;
-  final String mediaType; // 'text', 'audio', 'file', 'poll'
+  final String mediaType; // 'text', 'audio', 'audio_file', 'image', 'video', 'file', 'poll', 'checklist', 'sketch'
   final int? audioDurationSeconds;
   final List<double>? audioWaveform;
   final DateTime? expiresAt;
@@ -33,6 +33,19 @@ class Message {
   final bool isViewOnce; // Visualização única (bomba / autodestrutiva)
   final DateTime? viewedAt; // Momento da visualização
   final int? ephemeralSeconds; // Duração efêmera em segundos
+
+  // Features Colaborativas P2P (Checklist & Rascunho Vetorial)
+  final String? checklistId;
+  final String? checklistTitle;
+  final List<String>? checklistItems;
+  final Map<String, List<String>> checklistDone; // indexItem -> [userIds]
+  final String? sketchData; // JSON compacto de traços vetoriais
+
+  // Metadados de mídia rica e arquivos agendados/enviados
+  final String? mediaFilePath; // Caminho local do arquivo neste aparelho
+  final String? mediaFileName;
+  final int? mediaFileSize;
+  final String? mediaPreviewBase64; // Miniatura JPEG compacta inline P2P
 
   /// Alias de compatibilidade para `textMsg`
   String get content => textMsg;
@@ -64,6 +77,15 @@ class Message {
     this.isViewOnce = false,
     this.viewedAt,
     this.ephemeralSeconds,
+    this.checklistId,
+    this.checklistTitle,
+    this.checklistItems,
+    this.checklistDone = const {},
+    this.sketchData,
+    this.mediaFilePath,
+    this.mediaFileName,
+    this.mediaFileSize,
+    this.mediaPreviewBase64,
   }) : receivedAt = receivedAt ?? sentAt;
 
   Message copyWith({
@@ -92,6 +114,15 @@ class Message {
     bool? isViewOnce,
     DateTime? viewedAt,
     int? ephemeralSeconds,
+    String? checklistId,
+    String? checklistTitle,
+    List<String>? checklistItems,
+    Map<String, List<String>>? checklistDone,
+    String? sketchData,
+    String? mediaFilePath,
+    String? mediaFileName,
+    int? mediaFileSize,
+    String? mediaPreviewBase64,
   }) {
     return Message(
       messageId: messageId ?? this.messageId,
@@ -120,6 +151,15 @@ class Message {
       isViewOnce: isViewOnce ?? this.isViewOnce,
       viewedAt: viewedAt ?? this.viewedAt,
       ephemeralSeconds: ephemeralSeconds ?? this.ephemeralSeconds,
+      checklistId: checklistId ?? this.checklistId,
+      checklistTitle: checklistTitle ?? this.checklistTitle,
+      checklistItems: checklistItems ?? this.checklistItems,
+      checklistDone: checklistDone ?? this.checklistDone,
+      sketchData: sketchData ?? this.sketchData,
+      mediaFilePath: mediaFilePath ?? this.mediaFilePath,
+      mediaFileName: mediaFileName ?? this.mediaFileName,
+      mediaFileSize: mediaFileSize ?? this.mediaFileSize,
+      mediaPreviewBase64: mediaPreviewBase64 ?? this.mediaPreviewBase64,
     );
   }
 
@@ -151,6 +191,15 @@ class Message {
     'isViewOnce': isViewOnce,
     if (viewedAt != null) 'viewedAt': viewedAt!.toUtc().toIso8601String(),
     if (ephemeralSeconds != null) 'ephemeralSeconds': ephemeralSeconds,
+    if (checklistId != null) 'checklistId': checklistId,
+    if (checklistTitle != null) 'checklistTitle': checklistTitle,
+    if (checklistItems != null) 'checklistItems': checklistItems,
+    if (checklistDone.isNotEmpty) 'checklistDone': checklistDone,
+    if (sketchData != null) 'sketchData': sketchData,
+    if (mediaFilePath != null) 'mediaFilePath': mediaFilePath,
+    if (mediaFileName != null) 'mediaFileName': mediaFileName,
+    if (mediaFileSize != null) 'mediaFileSize': mediaFileSize,
+    if (mediaPreviewBase64 != null) 'mediaPreviewBase64': mediaPreviewBase64,
   };
 
   factory Message.fromMap(Map<String, dynamic> map) {
@@ -178,6 +227,17 @@ class Message {
       for (final entry in rawVotes.entries) {
         if (entry.value is List) {
           parsedPollVotes[entry.key.toString()] =
+              List<String>.from(entry.value as List);
+        }
+      }
+    }
+
+    Map<String, List<String>> parsedChecklistDone = {};
+    if (map['checklistDone'] is Map) {
+      final rawDone = map['checklistDone'] as Map;
+      for (final entry in rawDone.entries) {
+        if (entry.value is List) {
+          parsedChecklistDone[entry.key.toString()] =
               List<String>.from(entry.value as List);
         }
       }
@@ -218,6 +278,17 @@ class Message {
           ? DateTime.tryParse(map['viewedAt'] as String)?.toLocal()
           : null,
       ephemeralSeconds: map['ephemeralSeconds'] as int?,
+      checklistId: map['checklistId'] as String?,
+      checklistTitle: map['checklistTitle'] as String?,
+      checklistItems: map['checklistItems'] is List
+          ? List<String>.from(map['checklistItems'] as List)
+          : null,
+      checklistDone: parsedChecklistDone,
+      sketchData: map['sketchData'] as String?,
+      mediaFilePath: map['mediaFilePath'] as String?,
+      mediaFileName: map['mediaFileName'] as String?,
+      mediaFileSize: (map['mediaFileSize'] as num?)?.toInt(),
+      mediaPreviewBase64: map['mediaPreviewBase64'] as String?,
     );
   }
 

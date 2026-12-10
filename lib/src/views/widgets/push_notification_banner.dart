@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:nexora/src/services/conversation_tabs_service.dart';
 import 'package:nexora/src/services/local_data_service.dart';
 import 'package:nexora/src/services/notification_service.dart';
-import 'package:nexora/src/views/p2p_chat.dart';
 
 class PushNotificationBanner extends StatefulWidget {
   const PushNotificationBanner({super.key});

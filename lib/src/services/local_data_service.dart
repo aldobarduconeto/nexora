@@ -10,6 +10,7 @@ import 'package:nexora/src/models/conversation.dart';
 import 'package:nexora/src/models/message.dart';
 import 'package:nexora/src/models/mirrored_device.dart';
 import 'package:nexora/src/models/user.dart';
+import 'package:nexora/src/services/app_lock_service.dart';
 import 'package:nexora/src/services/identity_protocol.dart';
 import 'package:nexora/src/utils/serial_task_queue.dart';
 import 'package:uuid/uuid.dart';
@@ -286,7 +287,8 @@ class LocalDataService extends ChangeNotifier {
     );
   }
 
-  List<Conversation> get conversations => _activeConversations;
+  List<Conversation> get conversations =>
+      AppLockService.instance.isDecoyActive ? const [] : _activeConversations;
 
   String get _key =>
       'nexora.conversations.v2.${base64UrlEncode(utf8.encode(_owner!))}';
@@ -898,6 +900,42 @@ class LocalDataService extends ChangeNotifier {
     notifyListeners();
   });
 
+  Future<void> updateChecklistItem(
+    String conversationId,
+    String checklistId,
+    int itemIndex,
+    String actorId,
+    bool checked,
+  ) => _tasks.run(() async {
+    final cIndex = _conversations.indexWhere((c) => c.id == conversationId);
+    if (cIndex == -1) return;
+    final conv = _conversations[cIndex];
+    final mIndex = conv.messages.indexWhere((m) => m.checklistId == checklistId);
+    if (mIndex == -1) return;
+
+    final msg = conv.messages[mIndex];
+    final currentDone = Map<String, List<String>>.from(
+      msg.checklistDone.map((k, v) => MapEntry(k, List<String>.from(v))),
+    );
+    final key = itemIndex.toString();
+    final list = currentDone[key] ?? [];
+    if (checked) {
+      if (!list.contains(actorId)) list.add(actorId);
+      currentDone[key] = list;
+    } else {
+      currentDone.remove(key);
+    }
+
+    final updatedMsgs = [...conv.messages];
+    updatedMsgs[mIndex] = msg.copyWith(checklistDone: currentDone);
+
+    final updated = [..._conversations];
+    updated[cIndex] = conv.copyWith(messages: updatedMsgs);
+    await _persist(updated);
+    _setConversations(updated);
+    notifyListeners();
+  });
+
   Future<void> markViewOnceAsViewed(String conversationId, int messageId) =>
       _tasks.run(() async {
         final cIndex = _conversations.indexWhere((c) => c.id == conversationId);
@@ -1067,6 +1105,7 @@ class LocalDataService extends ChangeNotifier {
   /// Apaga permanentemente todos os dados locais, identidade e histórico
   Future<void> wipeAllData() => _tasks.run(() async {
     try {
+      await AppLockService.instance.disablePin();
       await _storage.deleteAll();
     } catch (_) {}
     _currentUser = _createLocalUser(nickname: '');

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -38,6 +39,12 @@ import 'package:nexora/src/views/widgets/security_hud.dart';
 import 'package:nexora/src/views/widgets/stealth_blur.dart';
 import 'package:nexora/src/views/widgets/view_once_bubble.dart';
 import 'package:nexora/src/views/widgets/voice_message_bubble.dart';
+import 'package:nexora/src/views/widgets/checklist_widget.dart';
+import 'package:nexora/src/views/widgets/media_message_bubble.dart';
+import 'package:nexora/src/views/widgets/rich_message_text.dart';
+import 'package:nexora/src/views/widgets/schedule_composer_sheet.dart';
+import 'package:nexora/src/views/widgets/sketch_canvas_widget.dart';
+import 'package:uuid/uuid.dart';
 
 class P2PChatPage extends StatefulWidget {
   const P2PChatPage({
@@ -91,6 +98,10 @@ class _P2PChatPageState extends State<P2PChatPage> {
   final ScrollController _scrollController = ScrollController();
   late final StreamSubscription<DecryptedMessage> _messageSubscription;
   StreamSubscription<ScheduledMessage>? _scheduledSub;
+  StreamSubscription<
+      ({String checklistId, int itemIndex, String actorId, bool checked})>?
+  _checklistSub;
+  bool _showJumpToBottom = false;
   final TextEditingController _messageController = TextEditingController();
   final TextEditingController _signalingController = TextEditingController();
 
@@ -148,6 +159,8 @@ class _P2PChatPageState extends State<P2PChatPage> {
       },
     );
     _connection.addListener(_refresh);
+    _scrollController.addListener(_onScrollChanged);
+    _checklistSub = _connection.checklistUpdates.listen(_applyChecklistUpdate);
     _wasBlocked = _isBlocked;
     _user.addListener(_contactChanged);
     for (final saved in widget.conversation.messages) {
@@ -176,6 +189,15 @@ class _P2PChatPageState extends State<P2PChatPage> {
         isViewOnce: saved.isViewOnce,
         viewedAt: saved.viewedAt,
         ephemeralSeconds: saved.ephemeralSeconds,
+        checklistId: saved.checklistId,
+        checklistTitle: saved.checklistTitle,
+        checklistItems: saved.checklistItems,
+        checklistDone: saved.checklistDone,
+        sketchData: saved.sketchData,
+        mediaFilePath: saved.mediaFilePath,
+        mediaFileName: saved.mediaFileName,
+        mediaFileSize: saved.mediaFileSize,
+        mediaPreviewBase64: saved.mediaPreviewBase64,
       );
       final record = message.historyRecord;
       if (message.historyDeleted && record != null) {
@@ -240,10 +262,13 @@ class _P2PChatPageState extends State<P2PChatPage> {
         }
         if (followLatest && !message.replayed) _scrollToLatest();
       },
-      onError: (Object error) {
+        onError: (Object error) {
         if (mounted) _showError(error);
       },
     );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _flushDueScheduledIfReady();
+    });
   }
 
   @override
@@ -251,6 +276,8 @@ class _P2PChatPageState extends State<P2PChatPage> {
     _settings.removeListener(_preferencesChanged);
     _scheduledService.removeListener(_refreshScheduled);
     _scheduledSub?.cancel();
+    _checklistSub?.cancel();
+    _scrollController.removeListener(_onScrollChanged);
     _retentionTimer?.cancel();
     if (_persistDebounceTimer?.isActive ?? false) {
       _persistDebounceTimer!.cancel();
@@ -276,6 +303,14 @@ class _P2PChatPageState extends State<P2PChatPage> {
           StateError('Não foi possível encerrar o serviço de conexão.'),
         );
       }
+    }
+  }
+
+  void _onScrollChanged() {
+    if (!_scrollController.hasClients) return;
+    final shouldShow = _scrollController.position.extentAfter > 260;
+    if (shouldShow != _showJumpToBottom && mounted) {
+      setState(() => _showJumpToBottom = shouldShow);
     }
   }
 
@@ -356,6 +391,20 @@ class _P2PChatPageState extends State<P2PChatPage> {
         widget.conversation.id,
         _connection.isInCall,
       );
+      _flushDueScheduledIfReady();
+    }
+  }
+
+  void _flushDueScheduledIfReady() {
+    if (_isBlocked || (!widget.conversation.isSavedMessages && !_connection.canSend)) {
+      return;
+    }
+    final dueList = _scheduledService.getDueMessagesForConversation(
+      widget.conversation.id,
+    );
+    if (dueList.isEmpty) return;
+    for (final item in dueList) {
+      unawaited(_dispatchScheduledMessage(item));
     }
   }
 
@@ -498,6 +547,15 @@ class _P2PChatPageState extends State<P2PChatPage> {
               isViewOnce: m.isViewOnce,
               viewedAt: m.viewedAt,
               ephemeralSeconds: m.ephemeralSeconds,
+              checklistId: m.checklistId,
+              checklistTitle: m.checklistTitle,
+              checklistItems: m.checklistItems,
+              checklistDone: m.checklistDone,
+              sketchData: m.sketchData,
+              mediaFilePath: m.mediaFilePath,
+              mediaFileName: m.mediaFileName,
+              mediaFileSize: m.mediaFileSize,
+              mediaPreviewBase64: m.mediaPreviewBase64,
             );
           },
         )
@@ -1063,483 +1121,307 @@ class _P2PChatPageState extends State<P2PChatPage> {
     }
   }
 
-  Future<void> _dispatchScheduledMessage(ScheduledMessage dueMsg) async {
+  Future<void> _dispatchScheduledMessage(
+    ScheduledMessage dueMsg, {
+    bool fromQueue = true,
+  }) async {
+    if (_scheduledService.isInFlight(dueMsg.id)) return;
+    if (_isBlocked) return;
+
+    final canDeliver =
+        widget.conversation.isSavedMessages || _connection.canSend;
+    if (!canDeliver) {
+      if (fromQueue) {
+        await _scheduledService.markWaitingForPeer(dueMsg.id);
+      } else if (mounted) {
+        _showError(
+          StateError('Conecte-se ao participante para enviar esta mídia agora.'),
+        );
+      }
+      return;
+    }
+
+    _scheduledService.markInFlight(dueMsg.id, true);
     try {
-      await _dispatchTextMessage(
-        text: dueMsg.content,
-        replyToId: dueMsg.replyToId,
-        replySnippet: dueMsg.replySnippet,
-        replySender: dueMsg.replySender,
-        channel: dueMsg.channel,
-        isViewOnce: dueMsg.isViewOnce,
-        ephemeralSeconds: dueMsg.ephemeralSeconds,
-      );
-      await _scheduledService.markAsSent(dueMsg.id);
+      switch (dueMsg.mediaKind) {
+        case ScheduledMediaKind.text:
+          await _dispatchTextMessage(
+            text: dueMsg.content,
+            replyToId: dueMsg.replyToId,
+            replySnippet: dueMsg.replySnippet,
+            replySender: dueMsg.replySender,
+            channel: dueMsg.channel,
+            isViewOnce: dueMsg.isViewOnce,
+            ephemeralSeconds: dueMsg.ephemeralSeconds,
+          );
+        case ScheduledMediaKind.audio when dueMsg.isVoiceNote:
+          await _dispatchScheduledVoiceNote(dueMsg);
+        case ScheduledMediaKind.image:
+        case ScheduledMediaKind.video:
+        case ScheduledMediaKind.audio:
+          await _dispatchScheduledMediaFile(dueMsg);
+      }
+
+      if (fromQueue) {
+        await _scheduledService.markAsSent(dueMsg.id);
+      }
       if (mounted) {
         if (_settings.settings.hapticFeedback) {
           HapticFeedback.lightImpact();
         }
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '🕒 Mensagem agendada enviada: "${dueMsg.content.length > 28 ? '${dueMsg.content.substring(0, 28)}...' : dueMsg.content}"',
+        _scrollToLatest();
+        if (fromQueue) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                '🕒 Agendamento enviado (${dueMsg.mediaKind.label}): ${dueMsg.summaryLabel}',
+              ),
+              behavior: SnackBarBehavior.floating,
             ),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+          );
+        }
       }
     } catch (e) {
-      debugPrint('Falha ao disparar mensagem agendada: $e');
+      debugPrint('Falha ao disparar agendamento (${dueMsg.mediaKind.id}): $e');
+      if (fromQueue) {
+        await _scheduledService.markWaitingForPeer(dueMsg.id);
+      } else if (mounted) {
+        _showError(e);
+      }
+    } finally {
+      _scheduledService.markInFlight(dueMsg.id, false);
     }
   }
 
-  Future<void> _showScheduleSendDialog() async {
-    final text = _messageController.text.trim();
-    if (text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Digite uma mensagem antes de agendar o envio.'),
-          behavior: SnackBarBehavior.floating,
-        ),
+  Future<void> _dispatchScheduledVoiceNote(ScheduledMessage item) async {
+    final now = DateTime.now();
+    final duration = item.audioDurationSeconds ?? 12;
+    final waveform = item.audioWaveform ??
+        const [0.3, 0.6, 0.9, 0.4, 0.7, 1.0, 0.5, 0.8, 0.4, 0.7, 0.9, 0.5];
+
+    if (widget.conversation.isSavedMessages) {
+      final msg = DecryptedMessage(
+        id: '${now.millisecondsSinceEpoch}',
+        conversationId: widget.conversation.id,
+        senderId: _user.currentUser.id,
+        content: item.content,
+        sentAt: now,
+        mediaType: 'audio',
+        audioDurationSeconds: duration,
+        audioWaveform: waveform,
+        channel: item.channel,
       );
+      if (mounted) setState(() => _insertMessage(msg));
+      _schedulePersistHistory();
+    } else {
+      final payload = jsonEncode({
+        'nx_type': 'rich',
+        'text': item.content,
+        'mediaType': 'audio',
+        'audioDurationSeconds': duration,
+        'audioWaveform': waveform,
+        if (item.channel != null) 'channel': item.channel,
+      });
+      await _connection.sendMessage(payload);
+    }
+  }
+
+  Future<void> _dispatchScheduledMediaFile(ScheduledMessage item) async {
+    final path = item.mediaFilePath;
+    if (path == null || path.trim().isEmpty) {
+      throw StateError('Arquivo de mídia agendado ausente.');
+    }
+    final file = File(path);
+    if (!await file.exists()) {
+      throw StateError('O arquivo agendado não existe mais no dispositivo.');
+    }
+    final wireMediaType = switch (item.mediaKind) {
+      ScheduledMediaKind.image => 'image',
+      ScheduledMediaKind.video => 'video',
+      ScheduledMediaKind.audio => 'audio_file',
+      ScheduledMediaKind.text => 'file',
+    };
+    final now = DateTime.now();
+    final fileSize = item.mediaFileSize ?? await file.length();
+    final fileName = item.mediaFileName ?? file.uri.pathSegments.last;
+
+    if (widget.conversation.isSavedMessages) {
+      final msg = DecryptedMessage(
+        id: '${now.millisecondsSinceEpoch}',
+        conversationId: widget.conversation.id,
+        senderId: _user.currentUser.id,
+        content: item.content,
+        sentAt: now,
+        mediaType: wireMediaType,
+        mediaFilePath: path,
+        mediaFileName: fileName,
+        mediaFileSize: fileSize,
+        mediaPreviewBase64: item.inlinePreviewBase64,
+        channel: item.channel,
+      );
+      if (mounted) setState(() => _insertMessage(msg));
+      _schedulePersistHistory();
       return;
     }
 
+    // 1) Transfere o arquivo original completo via FileTransferService P2P
+    await _connection.sendLocalFile(file, fileName: fileName);
+
+    // 2) Envia o cartão rico / miniatura no chat criptografado
+    final richPayload = jsonEncode({
+      'nx_type': 'rich',
+      'text': item.content,
+      'mediaType': wireMediaType,
+      'mediaFileName': fileName,
+      'mediaFileSize': fileSize,
+      if (item.inlinePreviewBase64 != null)
+        'mediaPreviewBase64': item.inlinePreviewBase64,
+      if (item.channel != null) 'channel': item.channel,
+    });
+    await _connection.sendMessage(richPayload);
+
+    // Anexa o caminho local na última mensagem emitida por nós para reprodução local imediata
+    if (mounted) {
+      final idx = _messages.lastIndexWhere(
+        (m) =>
+            m.senderId == _user.currentUser.id &&
+            m.mediaType == wireMediaType &&
+            m.mediaFileName == fileName,
+      );
+      if (idx != -1) {
+        setState(() {
+          _messages[idx] = _messages[idx].copyWith(mediaFilePath: path);
+        });
+        _schedulePersistHistory();
+      }
+    }
+  }
+
+  Future<void> _showScheduleSendDialog({
+    ScheduledMediaKind initialKind = ScheduledMediaKind.text,
+  }) async {
     if (_settings.settings.hapticFeedback) {
       HapticFeedback.selectionClick();
     }
+    final reply = _replyingTo;
+    final isComm =
+        widget.conversation.isCommunity || widget.conversation.channels.isNotEmpty;
+    final ch = isComm ? _activeChannel : null;
+    final replySender = reply != null
+        ? (reply.senderId == _user.currentUser.id
+            ? 'Você'
+            : _user.contactName(reply.senderId))
+        : null;
+    final canSendNow =
+        (widget.conversation.isSavedMessages || _connection.canSend) &&
+        !_busy &&
+        !_isBlocked;
 
-    DateTime selectedTime = DateTime.now().add(const Duration(minutes: 15));
-    final colors = Theme.of(context).colorScheme;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (bottomSheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            String formatScheduleTime(DateTime dt) {
-              final isToday = dt.day == DateTime.now().day &&
-                  dt.month == DateTime.now().month &&
-                  dt.year == DateTime.now().year;
-              final hourStr = '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-              if (isToday) {
-                return 'Hoje às $hourStr';
-              }
-              return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} às $hourStr';
-            }
-
-            return Padding(
-              padding: EdgeInsets.fromLTRB(
-                20,
-                16,
-                20,
-                MediaQuery.of(context).viewInsets.bottom + 24,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: colors.primary.withValues(alpha: 0.12),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(Icons.schedule_send_rounded, color: colors.primary, size: 22),
-                      ),
-                      const SizedBox(width: 12),
-                      const Expanded(
-                        child: Text(
-                          'Enviar ou Agendar Mensagem',
-                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.4)),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Mensagem:',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          text,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Atalhos rápidos para agendamento:',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      ActionChip(
-                        avatar: const Icon(Icons.timer_outlined, size: 16),
-                        label: const Text('Em 5 min'),
-                        onPressed: () {
-                          setSheetState(() {
-                            selectedTime = DateTime.now().add(const Duration(minutes: 5));
-                          });
-                        },
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.timer_outlined, size: 16),
-                        label: const Text('Em 15 min'),
-                        onPressed: () {
-                          setSheetState(() {
-                            selectedTime = DateTime.now().add(const Duration(minutes: 15));
-                          });
-                        },
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.timer_outlined, size: 16),
-                        label: const Text('Em 30 min'),
-                        onPressed: () {
-                          setSheetState(() {
-                            selectedTime = DateTime.now().add(const Duration(minutes: 30));
-                          });
-                        },
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.hourglass_top_rounded, size: 16),
-                        label: const Text('Em 1 hora'),
-                        onPressed: () {
-                          setSheetState(() {
-                            selectedTime = DateTime.now().add(const Duration(hours: 1));
-                          });
-                        },
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.wb_sunny_outlined, size: 16),
-                        label: const Text('Amanhã 09:00'),
-                        onPressed: () {
-                          final tomorrow = DateTime.now().add(const Duration(days: 1));
-                          setSheetState(() {
-                            selectedTime = DateTime(
-                              tomorrow.year,
-                              tomorrow.month,
-                              tomorrow.day,
-                              9,
-                              0,
-                            );
-                          });
-                        },
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.calendar_month_rounded, size: 16),
-                        label: const Text('Data personalizada...'),
-                        onPressed: () async {
-                          final pickedDate = await showDatePicker(
-                            context: context,
-                            initialDate: selectedTime,
-                            firstDate: DateTime.now(),
-                            lastDate: DateTime.now().add(const Duration(days: 365)),
-                          );
-                          if (pickedDate != null && context.mounted) {
-                            final pickedTime = await showTimePicker(
-                              context: context,
-                              initialTime: TimeOfDay.fromDateTime(selectedTime),
-                            );
-                            if (pickedTime != null) {
-                              setSheetState(() {
-                                selectedTime = DateTime(
-                                  pickedDate.year,
-                                  pickedDate.month,
-                                  pickedDate.day,
-                                  pickedTime.hour,
-                                  pickedTime.minute,
-                                );
-                              });
-                            }
-                          }
-                        },
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: colors.primary.withValues(alpha: 0.09),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colors.primary.withValues(alpha: 0.3)),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.event_available_rounded, color: colors.primary, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Horário de disparo: ${formatScheduleTime(selectedTime)}',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
-                              color: colors.primary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.pop(bottomSheetContext);
-                            unawaited(_sendMessage());
-                          },
-                          icon: const Icon(Icons.flash_on_rounded, size: 18),
-                          label: const Text('Enviar Agora'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () async {
-                            final reply = _replyingTo;
-                            final isComm = widget.conversation.isCommunity ||
-                                widget.conversation.channels.isNotEmpty;
-                            final ch = isComm ? _activeChannel : null;
-                            final isViewOnce = _viewOnceMode;
-                            final ephSeconds = _ephemeralTimerSeconds;
-                            final replySender = reply != null
-                                ? (reply.senderId == _user.currentUser.id
-                                    ? 'Você'
-                                    : _user.contactName(reply.senderId))
-                                : null;
-
-                            final scheduledMsg = ScheduledMessage(
-                              id: 'sched_${DateTime.now().millisecondsSinceEpoch}',
-                              conversationId: widget.conversation.id,
-                              content: text,
-                              scheduledFor: selectedTime,
-                              createdAt: DateTime.now(),
-                              replyToId: reply?.id,
-                              replySnippet: reply?.content,
-                              replySender: replySender,
-                              channel: ch,
-                              isViewOnce: isViewOnce,
-                              ephemeralSeconds: ephSeconds,
-                            );
-
-                            await _scheduledService.scheduleMessage(scheduledMsg);
-
-                            if (mounted) {
-                              _messageController.clear();
-                              setState(() {
-                                _replyingTo = null;
-                                _viewOnceMode = false;
-                              });
-                              if (_settings.settings.hapticFeedback) {
-                                HapticFeedback.mediumImpact();
-                              }
-                              Navigator.pop(bottomSheetContext);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    '🕒 Mensagem agendada para ${formatScheduleTime(selectedTime)}!',
-                                  ),
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.schedule_rounded, size: 18),
-                          label: const Text('Agendar Envio'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
-        );
-      },
+    final draftText = _messageController.text.trim();
+    final outcome = await showScheduleMessageComposer(
+      context,
+      conversationId: widget.conversation.id,
+      initialText: draftText,
+      initialKind: initialKind,
+      replyToId: reply?.id,
+      replySnippet: reply?.content,
+      replySender: replySender,
+      channel: ch,
+      isViewOnce: _viewOnceMode,
+      ephemeralSeconds: _ephemeralTimerSeconds,
+      allowSendNow: canSendNow,
+      hapticFeedback: _settings.settings.hapticFeedback,
     );
+
+    if (outcome == null || !mounted) return;
+    if (draftText.isNotEmpty) {
+      _messageController.clear();
+    }
+    setState(() {
+      _replyingTo = null;
+      _viewOnceMode = false;
+    });
+
+    if (outcome.sendNow && outcome.message != null) {
+      await _dispatchScheduledMessage(outcome.message!, fromQueue: false);
+      return;
+    }
+
+    if (outcome.scheduled && outcome.message != null) {
+      final dt = outcome.message!.scheduledFor;
+      final timeStr =
+          '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} às ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '🕒 ${outcome.message!.mediaKind.label} agendado(a) para $timeStr!',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   void _showScheduledMessagesSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    final canDispatch =
+        (widget.conversation.isSavedMessages || _connection.canSend) &&
+        !_isBlocked;
+    unawaited(
+      showScheduledQueueSheet(
+        context,
+        conversationId: widget.conversation.id,
+        onDispatchNow: canDispatch
+            ? (item) => _dispatchScheduledMessage(item, fromQueue: true)
+            : null,
+        onCreateNew: _isBlocked ? null : _showScheduleSendDialog,
       ),
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final scheduled = _scheduledService.getMessagesForConversation(widget.conversation.id);
-            final colors = Theme.of(context).colorScheme;
-
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      const Icon(Icons.schedule_rounded, color: Colors.tealAccent),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Mensagens Agendadas (${scheduled.length})',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  if (scheduled.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Center(
-                        child: Text(
-                          'Nenhuma mensagem agendada para esta conversa.',
-                          style: TextStyle(color: Colors.grey),
-                        ),
-                      ),
-                    )
-                  else
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 340),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: scheduled.length,
-                        separatorBuilder: (_, __) => const Divider(height: 1),
-                        itemBuilder: (context, i) {
-                          final item = scheduled[i];
-                          final time = item.scheduledFor;
-                          final formattedTime =
-                              '${time.day.toString().padLeft(2, '0')}/${time.month.toString().padLeft(2, '0')} às ${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
-
-                          return ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: Text(
-                              item.content,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                            ),
-                            subtitle: Text(
-                              'Disparo previsto: $formattedTime',
-                              style: const TextStyle(fontSize: 12, color: Colors.tealAccent),
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                IconButton(
-                                  icon: const Icon(Icons.send_rounded, size: 20, color: Colors.tealAccent),
-                                  tooltip: 'Enviar na hora agora',
-                                  onPressed: () async {
-                                    Navigator.pop(context);
-                                    await _dispatchScheduledMessage(item);
-                                  },
-                                ),
-                                IconButton(
-                                  icon: const Icon(Icons.delete_outline_rounded, size: 20, color: Colors.redAccent),
-                                  tooltip: 'Cancelar agendamento',
-                                  onPressed: () async {
-                                    await _scheduledService.cancelMessage(item.id);
-                                    setSheetState(() {});
-                                    if (mounted) setState(() {});
-                                  },
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
-        );
-      },
     );
   }
 
   Widget _buildScheduledMessagesBar() {
-    final scheduled = _scheduledService.getMessagesForConversation(widget.conversation.id);
+    final scheduled = _scheduledService.getMessagesForConversation(
+      widget.conversation.id,
+    );
     if (scheduled.isEmpty) return const SizedBox.shrink();
 
     final colors = Theme.of(context).colorScheme;
-    final next = scheduled.first.scheduledFor;
-    final nextStr = '${next.hour.toString().padLeft(2, '0')}:${next.minute.toString().padLeft(2, '0')}';
+    final hasWaiting = scheduled.any((m) => m.waitingForPeer);
+    final next = scheduled.first;
+    final nextDt = next.scheduledFor;
+    final nextStr =
+        '${nextDt.hour.toString().padLeft(2, '0')}:${nextDt.minute.toString().padLeft(2, '0')}';
+    final kinds = scheduled.map((m) => m.mediaKind.label).toSet().join(', ');
+    final accent = hasWaiting ? Colors.amber : colors.primary;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       decoration: BoxDecoration(
-        color: colors.primary.withValues(alpha: .12),
+        color: accent.withValues(alpha: .12),
         border: Border(
-          bottom: BorderSide(color: colors.primary.withValues(alpha: .25)),
+          bottom: BorderSide(color: accent.withValues(alpha: .28)),
         ),
       ),
       child: Row(
         children: [
-          Icon(Icons.schedule_send_rounded, size: 17, color: colors.primary),
+          Icon(
+            hasWaiting
+                ? Icons.hourglass_top_rounded
+                : Icons.schedule_send_rounded,
+            size: 17,
+            color: accent,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              '${scheduled.length} mensagem(ns) agendada(s) • Próxima: $nextStr',
+              hasWaiting
+                  ? '${scheduled.length} agendamento(s) ($kinds) • Aguardando conexão P2P'
+                  : '${scheduled.length} agendado(s) ($kinds) • Próximo: $nextStr',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: colors.primary,
+                fontWeight: FontWeight.w700,
+                color: accent,
               ),
             ),
           ),
@@ -1550,7 +1432,7 @@ class _P2PChatPageState extends State<P2PChatPage> {
               minimumSize: Size.zero,
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            child: const Text('Ver / Gerenciar', style: TextStyle(fontSize: 12)),
+            child: const Text('Fila / Editar', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),
@@ -2525,6 +2407,164 @@ class _P2PChatPageState extends State<P2PChatPage> {
     await _user.votePoll(widget.conversation.id, msgId, optionIndex, currentUserId);
   }
 
+  Future<void> _createAndSendChecklist() async {
+    final created = await showCreateChecklistDialog(context);
+    if (created == null || !mounted) return;
+
+    final now = DateTime.now();
+    final cid = const Uuid().v4();
+    final isComm =
+        widget.conversation.isCommunity || widget.conversation.channels.isNotEmpty;
+    final ch = isComm ? _activeChannel : null;
+
+    try {
+      if (widget.conversation.isSavedMessages) {
+        final msg = DecryptedMessage(
+          id: '${now.millisecondsSinceEpoch}',
+          conversationId: widget.conversation.id,
+          senderId: _user.currentUser.id,
+          content: '☑️ Checklist: ${created.title}',
+          sentAt: now,
+          mediaType: 'checklist',
+          checklistId: cid,
+          checklistTitle: created.title,
+          checklistItems: created.items,
+          checklistDone: const {},
+          channel: ch,
+        );
+        setState(() => _insertMessage(msg));
+        _schedulePersistHistory();
+        _scrollToLatest();
+      } else {
+        final payload = jsonEncode({
+          'nx_type': 'rich',
+          'text': '☑️ Checklist: ${created.title}',
+          'mediaType': 'checklist',
+          'checklistId': cid,
+          'checklistTitle': created.title,
+          'checklistItems': created.items,
+          'checklistDone': <String, List<String>>{},
+          if (ch != null) 'channel': ch,
+        });
+        await _connection.sendMessage(payload);
+      }
+    } on Object catch (error) {
+      if (mounted) _showError(error);
+    }
+  }
+
+  void _applyChecklistUpdate(
+    ({String checklistId, int itemIndex, String actorId, bool checked}) update,
+  ) {
+    if (!mounted) return;
+    final idx = _messages.indexWhere((m) => m.checklistId == update.checklistId);
+    if (idx == -1) return;
+    final msg = _messages[idx];
+    final items = msg.checklistItems ?? const [];
+    if (update.itemIndex < 0 || update.itemIndex >= items.length) return;
+
+    final currentDone = Map<String, List<String>>.from(
+      msg.checklistDone.map((k, v) => MapEntry(k, List<String>.from(v))),
+    );
+    final key = '${update.itemIndex}';
+    if (update.checked) {
+      final list = currentDone[key] ?? [];
+      if (!list.contains(update.actorId)) list.add(update.actorId);
+      currentDone[key] = list;
+    } else {
+      currentDone.remove(key);
+    }
+
+    setState(() {
+      _messages[idx] = msg.copyWith(checklistDone: currentDone);
+    });
+    _schedulePersistHistory();
+    unawaited(
+      _user.updateChecklistItem(
+        widget.conversation.id,
+        update.checklistId,
+        update.itemIndex,
+        update.actorId,
+        update.checked,
+      ),
+    );
+  }
+
+  Future<void> _toggleChecklistItem(
+    DecryptedMessage msg,
+    int itemIndex,
+    bool nextChecked,
+  ) async {
+    final cid = msg.checklistId;
+    if (cid == null || cid.isEmpty) return;
+    if (_settings.settings.hapticFeedback) {
+      HapticFeedback.selectionClick();
+    }
+    _applyChecklistUpdate((
+      checklistId: cid,
+      itemIndex: itemIndex,
+      actorId: _user.currentUser.id,
+      checked: nextChecked,
+    ));
+    await _connection.sendChecklistToggle(
+      checklistId: cid,
+      itemIndex: itemIndex,
+      checked: nextChecked,
+    );
+  }
+
+  Future<void> _createAndSendSketch() async {
+    final created = await showP2PSketchDialog(context);
+    if (created == null || !mounted) return;
+
+    final now = DateTime.now();
+    final isComm =
+        widget.conversation.isCommunity || widget.conversation.channels.isNotEmpty;
+    final ch = isComm ? _activeChannel : null;
+
+    try {
+      if (widget.conversation.isSavedMessages) {
+        final msg = DecryptedMessage(
+          id: '${now.millisecondsSinceEpoch}',
+          conversationId: widget.conversation.id,
+          senderId: _user.currentUser.id,
+          content: created.caption,
+          sentAt: now,
+          mediaType: 'sketch',
+          sketchData: created.sketchJson,
+          channel: ch,
+        );
+        setState(() => _insertMessage(msg));
+        _schedulePersistHistory();
+        _scrollToLatest();
+      } else {
+        final payload = jsonEncode({
+          'nx_type': 'rich',
+          'text': created.caption,
+          'mediaType': 'sketch',
+          'sketchData': created.sketchJson,
+          if (ch != null) 'channel': ch,
+        });
+        await _connection.sendMessage(payload);
+      }
+    } on Object catch (error) {
+      if (mounted) _showError(error);
+    }
+  }
+
+  void _insertCodeSnippetTemplate() {
+    final current = _messageController.text;
+    final snippet = current.isEmpty
+        ? '```dart\n// Cole ou digite seu código aqui\n```'
+        : '$current\n```\n\n```';
+    _messageController.value = TextEditingValue(
+      text: snippet,
+      selection: TextSelection.collapsed(
+        offset: snippet.length - 4,
+      ),
+    );
+  }
+
   Future<void> _markViewOnceAsViewed(DecryptedMessage msg) async {
     final msgId = int.tryParse(msg.id);
     if (msgId == null) return;
@@ -2807,6 +2847,10 @@ class _P2PChatPageState extends State<P2PChatPage> {
                   unawaited(_showAddChannelDialog());
                 } else if (value == 'poll') {
                   unawaited(_showCreatePollDialog());
+                } else if (value == 'checklist') {
+                  unawaited(_createAndSendChecklist());
+                } else if (value == 'sketch') {
+                  unawaited(_createAndSendSketch());
                 } else {
                   unawaited(_runConnectionAction(_connection.disconnect));
                 }
@@ -2908,6 +2952,26 @@ class _P2PChatPageState extends State<P2PChatPage> {
                       ],
                     ),
                   ),
+                const PopupMenuItem(
+                  value: 'checklist',
+                  child: Row(
+                    children: [
+                      Icon(Icons.checklist_rtl_rounded, size: 18),
+                      SizedBox(width: 10),
+                      Text('Novo checklist colaborativo P2P'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'sketch',
+                  child: Row(
+                    children: [
+                      Icon(Icons.draw_rounded, size: 18),
+                      SizedBox(width: 10),
+                      Text('Quadro de rascunho vetorial P2P'),
+                    ],
+                  ),
+                ),
                 const PopupMenuItem(
                   value: 'starred',
                   child: Row(
@@ -3074,7 +3138,28 @@ class _P2PChatPageState extends State<P2PChatPage> {
                     Expanded(
                       child: ChatWallpaperBackground(
                         wallpaperStyle: _settings.settings.chatWallpaper,
-                        child: _buildMessages(constraints, visible),
+                        child: Stack(
+                          children: [
+                            _buildMessages(constraints, visible),
+                            if (_showJumpToBottom)
+                              Positioned(
+                                right: 18,
+                                bottom: 14,
+                                child: FloatingActionButton.small(
+                                  heroTag: null,
+                                  tooltip: 'Ir para as mensagens mais recentes',
+                                  backgroundColor: colors.surfaceContainerHighest,
+                                  foregroundColor: colors.primary,
+                                  elevation: 3,
+                                  onPressed: _scrollToLatest,
+                                  child: const Icon(
+                                    Icons.keyboard_double_arrow_down_rounded,
+                                    size: 20,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                     _buildComposer(),
@@ -3275,23 +3360,33 @@ class _P2PChatPageState extends State<P2PChatPage> {
                   decoration: BoxDecoration(
                     color: local
                         ? (isDark
-                            ? colors.primary.withValues(alpha: 0.22)
+                            ? colors.primary.withValues(alpha: 0.20)
                             : colors.primary.withValues(alpha: 0.12))
                         : (isDark
-                            ? colors.surface.withValues(alpha: 0.8)
+                            ? colors.surface.withValues(alpha: 0.88)
                             : colors.surface),
+                    gradient: local
+                        ? LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              colors.primary.withValues(alpha: isDark ? 0.25 : 0.15),
+                              colors.primary.withValues(alpha: isDark ? 0.14 : 0.08),
+                            ],
+                          )
+                        : null,
                     border: Border.all(
                       color: local
-                          ? colors.primary.withValues(alpha: isDark ? 0.38 : 0.28)
-                          : colors.outlineVariant.withValues(alpha: isDark ? 0.35 : 0.55),
+                          ? colors.primary.withValues(alpha: isDark ? 0.42 : 0.3)
+                          : colors.outlineVariant.withValues(alpha: isDark ? 0.42 : 0.6),
                       width: 1.1,
                     ),
                     borderRadius: bubbleBorderRadius,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: isDark ? 0.12 : 0.03),
-                        blurRadius: 4,
-                        offset: const Offset(0, 1.5),
+                        color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.035),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
                       ),
                     ],
                   ),
@@ -3349,23 +3444,82 @@ class _P2PChatPageState extends State<P2PChatPage> {
                           isLocal: local,
                           onVote: (idx) => _votePoll(message, idx),
                         )
+                      else if (message.mediaType == 'checklist' &&
+                          message.checklistTitle != null)
+                        StealthBlur(
+                          enabled: _settings.settings.stealthMode,
+                          child: ChecklistWidget(
+                            title: message.checklistTitle!,
+                            items: message.checklistItems ?? const [],
+                            doneMap: message.checklistDone,
+                            currentUserId: _user.currentUser.id,
+                            resolveAuthorName: _user.contactName,
+                            isLocal: local,
+                            onToggleItem: (idx, nextChecked) =>
+                                _toggleChecklistItem(message, idx, nextChecked),
+                          ),
+                        )
+                      else if (message.mediaType == 'sketch' &&
+                          message.sketchData != null)
+                        StealthBlur(
+                          enabled: _settings.settings.stealthMode,
+                          child: SketchMessageBubble(
+                            sketchJson: message.sketchData!,
+                            caption: message.content,
+                          ),
+                        )
+                      else if (const ['image', 'video', 'audio_file']
+                          .contains(message.mediaType))
+                        StealthBlur(
+                          enabled: _settings.settings.stealthMode,
+                          child: MediaMessageBubble(
+                            mediaType: message.mediaType,
+                            caption: message.content,
+                            textColor: local
+                                ? colors.onPrimaryContainer
+                                : colors.onSurface,
+                            localFilePath: message.mediaFilePath,
+                            fileName: message.mediaFileName,
+                            fileSize: message.mediaFileSize,
+                            previewBase64: message.mediaPreviewBase64,
+                          ),
+                        )
                       else if (message.mediaType == 'audio')
-                        VoiceMessageBubble(
-                          durationSeconds: message.audioDurationSeconds ?? 12,
-                          waveform: message.audioWaveform,
-                          isLocal: local,
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            VoiceMessageBubble(
+                              durationSeconds:
+                                  message.audioDurationSeconds ?? 12,
+                              waveform: message.audioWaveform,
+                              isLocal: local,
+                            ),
+                            if (message.content.trim().isNotEmpty &&
+                                !message.content
+                                    .trim()
+                                    .startsWith('Nota de áudio (')) ...[
+                              const SizedBox(height: 6),
+                              StealthBlur(
+                                enabled: _settings.settings.stealthMode,
+                                child: RichMessageText(
+                                  text: message.content,
+                                  textColor: local
+                                      ? colors.onPrimaryContainer
+                                      : colors.onSurface,
+                                ),
+                              ),
+                            ],
+                          ],
                         )
                       else
                         StealthBlur(
                           enabled: _settings.settings.stealthMode,
-                          child: SelectableText(
-                            message.content,
-                            style: TextStyle(
-                              color: local
-                                  ? colors.onPrimaryContainer
-                                  : colors.onSurface,
-                              height: 1.45,
-                            ),
+                          child: RichMessageText(
+                            text: message.content,
+                            textColor: local
+                                ? colors.onPrimaryContainer
+                                : colors.onSurface,
                           ),
                         ),
                       if (message.reactions.isNotEmpty)
@@ -3603,6 +3757,39 @@ class _P2PChatPageState extends State<P2PChatPage> {
                       ),
                     PopupMenuItem(
                       enabled: canSend && !_sending && warning == null,
+                      value: _createAndSendChecklist,
+                      child: const Row(
+                        children: [
+                          Icon(Icons.checklist_rtl_rounded, size: 18),
+                          SizedBox(width: 10),
+                          Text('Checklist colaborativo P2P'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      enabled: canSend && !_sending && warning == null,
+                      value: _createAndSendSketch,
+                      child: const Row(
+                        children: [
+                          Icon(Icons.draw_rounded, size: 18),
+                          SizedBox(width: 10),
+                          Text('Quadro de rascunho vetorial'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      enabled: canSend && warning == null,
+                      value: _insertCodeSnippetTemplate,
+                      child: const Row(
+                        children: [
+                          Icon(Icons.terminal_rounded, size: 18),
+                          SizedBox(width: 10),
+                          Text('Inserir bloco de código'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      enabled: canSend && !_sending && warning == null,
                       value: _sendVoiceMemo,
                       child: const Row(
                         children: [
@@ -3613,19 +3800,62 @@ class _P2PChatPageState extends State<P2PChatPage> {
                       ),
                     ),
                     PopupMenuItem(
-                      enabled: canSend && warning == null,
-                      value: _showScheduleSendDialog,
+                      enabled: !_isBlocked && warning == null,
+                      value: () => _showScheduleSendDialog(),
                       child: const Row(
                         children: [
                           Icon(Icons.schedule_send_rounded, size: 18),
                           SizedBox(width: 10),
-                          Text('Agendar mensagem'),
+                          Text('Agendar texto, foto, vídeo ou áudio'),
                         ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Agendar mensagem ou mídia (Texto, Imagem, Vídeo ou Áudio)',
+                  onPressed: !_isBlocked && warning == null
+                      ? () => _showScheduleSendDialog()
+                      : null,
+                  icon: Icon(
+                    Icons.schedule_send_rounded,
+                    size: 19.5,
+                    color: !_isBlocked && warning == null
+                        ? colors.primary
+                        : colors.onSurfaceVariant.withValues(alpha: 0.35),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Novo checklist colaborativo P2P',
+                  onPressed: canSend && !_sending && warning == null
+                      ? _createAndSendChecklist
+                      : null,
+                  icon: Icon(
+                    Icons.checklist_rtl_rounded,
+                    size: 20,
+                    color: canSend
+                        ? colors.onSurfaceVariant
+                        : colors.onSurfaceVariant.withValues(alpha: 0.35),
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Desenhar rascunho vetorial P2P',
+                  onPressed: canSend && !_sending && warning == null
+                      ? _createAndSendSketch
+                      : null,
+                  icon: Icon(
+                    Icons.draw_rounded,
+                    size: 19,
+                    color: canSend
+                        ? colors.onSurfaceVariant
+                        : colors.onSurfaceVariant.withValues(alpha: 0.35),
+                  ),
+                ),
+                const SizedBox(width: 4),
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(

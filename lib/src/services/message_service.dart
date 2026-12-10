@@ -35,6 +35,15 @@ class DecryptedMessage {
   final bool isViewOnce;
   final DateTime? viewedAt;
   final int? ephemeralSeconds;
+  final String? checklistId;
+  final String? checklistTitle;
+  final List<String>? checklistItems;
+  final Map<String, List<String>> checklistDone;
+  final String? sketchData;
+  final String? mediaFilePath;
+  final String? mediaFileName;
+  final int? mediaFileSize;
+  final String? mediaPreviewBase64;
 
   DecryptedMessage({
     required this.id,
@@ -62,6 +71,15 @@ class DecryptedMessage {
     this.isViewOnce = false,
     this.viewedAt,
     this.ephemeralSeconds,
+    this.checklistId,
+    this.checklistTitle,
+    this.checklistItems,
+    this.checklistDone = const {},
+    this.sketchData,
+    this.mediaFilePath,
+    this.mediaFileName,
+    this.mediaFileSize,
+    this.mediaPreviewBase64,
   }) : receivedAt = receivedAt ?? DateTime.now();
 
   DecryptedMessage copyWith({
@@ -87,6 +105,15 @@ class DecryptedMessage {
     bool? isViewOnce,
     DateTime? viewedAt,
     int? ephemeralSeconds,
+    String? checklistId,
+    String? checklistTitle,
+    List<String>? checklistItems,
+    Map<String, List<String>>? checklistDone,
+    String? sketchData,
+    String? mediaFilePath,
+    String? mediaFileName,
+    int? mediaFileSize,
+    String? mediaPreviewBase64,
   }) {
     return DecryptedMessage(
       id: id ?? this.id,
@@ -114,6 +141,15 @@ class DecryptedMessage {
       isViewOnce: isViewOnce ?? this.isViewOnce,
       viewedAt: viewedAt ?? this.viewedAt,
       ephemeralSeconds: ephemeralSeconds ?? this.ephemeralSeconds,
+      checklistId: checklistId ?? this.checklistId,
+      checklistTitle: checklistTitle ?? this.checklistTitle,
+      checklistItems: checklistItems ?? this.checklistItems,
+      checklistDone: checklistDone ?? this.checklistDone,
+      sketchData: sketchData ?? this.sketchData,
+      mediaFilePath: mediaFilePath ?? this.mediaFilePath,
+      mediaFileName: mediaFileName ?? this.mediaFileName,
+      mediaFileSize: mediaFileSize ?? this.mediaFileSize,
+      mediaPreviewBase64: mediaPreviewBase64 ?? this.mediaPreviewBase64,
     );
   }
 }
@@ -433,6 +469,14 @@ class MessageService {
       Map<String, List<String>> pollVotes = {};
       bool isViewOnce = false;
       int? ephemeralSeconds;
+      String? checklistId;
+      String? checklistTitle;
+      List<String>? checklistItems;
+      Map<String, List<String>> checklistDone = {};
+      String? sketchData;
+      String? mediaFileName;
+      int? mediaFileSize;
+      String? mediaPreviewBase64;
 
       if (rawContent.startsWith('{"nx_type":"rich"')) {
         try {
@@ -462,6 +506,24 @@ class MessageService {
               }
             }
           }
+          checklistId = rich['checklistId'] as String?;
+          checklistTitle = rich['checklistTitle'] as String?;
+          if (rich['checklistItems'] is List) {
+            checklistItems = List<String>.from(rich['checklistItems'] as List);
+          }
+          if (rich['checklistDone'] is Map) {
+            final rawDone = rich['checklistDone'] as Map;
+            for (final entry in rawDone.entries) {
+              if (entry.value is List) {
+                checklistDone[entry.key.toString()] =
+                    List<String>.from(entry.value as List);
+              }
+            }
+          }
+          sketchData = rich['sketchData'] as String?;
+          mediaFileName = rich['mediaFileName'] as String?;
+          mediaFileSize = (rich['mediaFileSize'] as num?)?.toInt();
+          mediaPreviewBase64 = rich['mediaPreviewBase64'] as String?;
           isViewOnce = rich['isViewOnce'] as bool? ?? false;
           ephemeralSeconds = rich['ephemeralSeconds'] as int?;
         } catch (_) {}
@@ -488,6 +550,14 @@ class MessageService {
           pollVotes: pollVotes,
           isViewOnce: isViewOnce,
           ephemeralSeconds: ephemeralSeconds,
+          checklistId: checklistId,
+          checklistTitle: checklistTitle,
+          checklistItems: checklistItems,
+          checklistDone: checklistDone,
+          sketchData: sketchData,
+          mediaFileName: mediaFileName,
+          mediaFileSize: mediaFileSize,
+          mediaPreviewBase64: mediaPreviewBase64,
         ),
       );
     } on SecretBoxAuthenticationError {

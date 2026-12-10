@@ -1,14 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
-import 'dart:ui' show PointerDeviceKind;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:nexora/src/models/mirrored_device.dart';
-import 'package:nexora/src/models/scheduled_message.dart';
 import 'package:nexora/src/models/seting.dart';
+import 'package:nexora/src/services/app_lock_service.dart';
 import 'package:nexora/src/services/local_data_service.dart';
 import 'package:nexora/src/services/notification_service.dart';
 import 'package:nexora/src/services/permission_service.dart';
@@ -20,9 +16,11 @@ import 'package:nexora/src/utils/qr_code.dart';
 import 'package:nexora/src/views/device_mirror_host_view.dart';
 import 'package:nexora/src/views/device_mirror_receive_view.dart';
 import 'package:nexora/src/views/welcome_permissions_view.dart';
+import 'package:nexora/src/views/widgets/app_lock_overlay.dart';
 import 'package:nexora/src/views/widgets/app_theme.dart';
 import 'package:nexora/src/views/widgets/confirmation_dialog.dart';
 import 'package:nexora/src/views/widgets/crypto_avatar.dart';
+import 'package:nexora/src/views/widgets/schedule_composer_sheet.dart';
 import 'package:nexora/src/views/widgets/theme_preview_card.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -38,6 +36,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final _permissions = PermissionService.instance;
   final _notifications = NotificationService.instance;
   final _scheduled = ScheduledMessageService.instance;
+  final _appLock = AppLockService.instance;
 
   String _searchQuery = '';
   String _selectedCategory = 'all';
@@ -72,6 +71,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _permissions.addListener(_refresh);
     _notifications.addListener(_refresh);
     _scheduled.addListener(_refresh);
+    _appLock.addListener(_refresh);
     _categoryScrollController.addListener(_updateScrollButtons);
     WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollButtons());
   }
@@ -86,6 +86,7 @@ class _SettingsPageState extends State<SettingsPage> {
     _permissions.removeListener(_refresh);
     _notifications.removeListener(_refresh);
     _scheduled.removeListener(_refresh);
+    _appLock.removeListener(_refresh);
     super.dispose();
   }
 
@@ -361,7 +362,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       itemCount: blocked.length,
                       itemBuilder: (context, index) {
                         final key = blocked[index];
-                        final name = _user.contactName(key) ?? 'Contato Desconhecido';
+                        final name = _user.contactName(key);
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: CryptoAvatar(
@@ -401,109 +402,14 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   void _showScheduledMessagesManagerDialog() {
-    showDialog<void>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final allScheduled = _scheduled.allMessages;
-          final colors = Theme.of(context).colorScheme;
-
-          return AlertDialog(
-            title: Row(
-              children: [
-                const Icon(Icons.schedule_send_rounded, color: Colors.tealAccent),
-                const SizedBox(width: 10),
-                Text('Mensagens Agendadas (${allScheduled.length})'),
-              ],
-            ),
-            content: SizedBox(
-              width: 480,
-              height: 340,
-              child: allScheduled.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.check_circle_outline_rounded,
-                            size: 48,
-                            color: colors.primary.withValues(alpha: 0.5),
-                          ),
-                          const SizedBox(height: 12),
-                          const Text(
-                            'Nenhuma mensagem agendada no momento.',
-                            style: TextStyle(color: Colors.grey),
-                          ),
-                          const SizedBox(height: 4),
-                          const Text(
-                            'Você pode agendar mensagens diretamente na tela de qualquer conversa.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12, color: Colors.grey),
-                          ),
-                        ],
-                      ),
-                    )
-                  : ListView.separated(
-                      itemCount: allScheduled.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final msg = allScheduled[index];
-                        final targetTime = msg.scheduledFor;
-                        final formattedTime =
-                            '${targetTime.day.toString().padLeft(2, '0')}/${targetTime.month.toString().padLeft(2, '0')} às ${targetTime.hour.toString().padLeft(2, '0')}:${targetTime.minute.toString().padLeft(2, '0')}';
-                        final conv = _user.conversations
-                            .where((c) => c.id == msg.conversationId)
-                            .firstOrNull;
-                        final convName = conv?.title ?? 'Conversa Privada';
-
-                        return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-                          leading: CircleAvatar(
-                            backgroundColor: colors.primary.withValues(alpha: 0.15),
-                            child: Icon(Icons.access_time_rounded, color: colors.primary, size: 20),
-                          ),
-                          title: Text(
-                            msg.content,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
-                          ),
-                          subtitle: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const SizedBox(height: 3),
-                              Text(
-                                'Destino: $convName',
-                                style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant),
-                              ),
-                              Text(
-                                'Envio previsto: $formattedTime',
-                                style: const TextStyle(fontSize: 11, color: Colors.tealAccent, fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent, size: 20),
-                            tooltip: 'Cancelar agendamento',
-                            onPressed: () async {
-                              await _scheduled.cancelMessage(msg.id);
-                              setDialogState(() {});
-                              _notice('Agendamento cancelado com sucesso.');
-                            },
-                          ),
-                        );
-                      },
-                    ),
-            ),
-            actions: [
-              FilledButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Fechar'),
-              ),
-            ],
-          );
-        },
-      ),
+    showScheduledQueueSheet(
+      context,
+      resolveConversationTitle: (convId) {
+        final conv = _user.conversations
+            .where((c) => c.id == convId)
+            .firstOrNull;
+        return conv != null ? _user.conversationName(conv) : 'Conversa Privada';
+      },
     );
   }
 
@@ -1197,12 +1103,12 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const Divider(height: 1),
                           ListTile(
-                            leading: const Icon(Icons.schedule_rounded),
-                            title: const Text('Gerenciar Mensagens Agendadas'),
+                            leading: const Icon(Icons.schedule_send_rounded),
+                            title: const Text('Central de Mensagens & Mídias Agendadas'),
                             subtitle: Text(
                               _scheduled.allMessages.isEmpty
-                                  ? 'Nenhuma mensagem agendada pendente'
-                                  : '${_scheduled.allMessages.length} mensagem(ns) aguardando o horário de envio',
+                                  ? 'Nenhum texto, imagem, vídeo ou áudio agendado no momento'
+                                  : '${_scheduled.allMessages.length} item(ns) aguardando disparo programado',
                             ),
                             trailing: FilledButton.tonal(
                               onPressed: _showScheduledMessagesManagerDialog,
@@ -1335,14 +1241,16 @@ class _SettingsPageState extends State<SettingsPage> {
                                 Wrap(
                                   spacing: 12,
                                   runSpacing: 10,
-                                  children: [
-                                    ('mint', 'Verde Mint', const Color(0xFF38E5B1)),
-                                    ('blue', 'Cyber Blue', const Color(0xFF5A9BFF)),
-                                    ('purple', 'Electric Purple', const Color(0xFFB488FF)),
-                                    ('amber', 'Amber Glow', const Color(0xFFFFB84D)),
-                                    ('crimson', 'Crimson Red', const Color(0xFFFF5C7C)),
-                                    ('monochrome', 'Titanium', const Color(0xFFCFD9EA)),
-                                  ].map((c) {
+                                    children: [
+                                      ('mint', 'Verde Mint', const Color(0xFF00DC82)),
+                                      ('cyan', 'Neon Cyan', const Color(0xFF06B6D4)),
+                                      ('emerald', 'Esmeralda', const Color(0xFF10B981)),
+                                      ('blue', 'Cyber Blue', const Color(0xFF3B82F6)),
+                                      ('purple', 'Electric Purple', const Color(0xFF8B5CF6)),
+                                      ('amber', 'Amber Glow', const Color(0xFFF59E0B)),
+                                      ('crimson', 'Crimson Red', const Color(0xFFF43F5E)),
+                                      ('monochrome', 'Titanium', const Color(0xFFCBD5E1)),
+                                    ].map((c) {
                                     final isSelected = s.accentColor == c.$1;
                                     return InkWell(
                                       onTap: () => _update((prev) => prev.copyWith(accentColor: c.$1)),
@@ -1407,10 +1315,12 @@ class _SettingsPageState extends State<SettingsPage> {
                           _buildChoicePill<String>(
                             context: context,
                             title: 'Papel de Parede do Chat',
-                            subtitle: 'Textura geométrica de fundo aplicada nas telas de conversa',
+                            subtitle: 'Textura procedural de fundo aplicada nas telas de conversa',
                             selected: s.chatWallpaper,
                             options: const {
-                              'mesh': 'Gradiente Mesh',
+                              'aurora': 'Aurora & Constelação',
+                              'mesh': 'Malha P2P',
+                              'hex': 'Colmeia Hexagonal',
                               'grid': 'Grade Ciberpunk',
                               'dots': 'Pontos Minimalistas',
                               'none': 'Liso Puro',
@@ -1551,12 +1461,92 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const Divider(height: 1),
                           SwitchListTile(
-                            secondary: const Icon(Icons.fingerprint_rounded),
-                            title: const Text('Bloqueio por Biometria / PIN'),
-                            subtitle: const Text('Exigir autenticação do sistema ao abrir o Nexora'),
-                            value: s.biometricsEnabled,
-                            onChanged: (val) => _update((prev) => prev.copyWith(biometricsEnabled: val)),
+                            secondary: const Icon(Icons.lock_person_rounded),
+                            title: const Text('Escudo de Bloqueio por PIN Criptográfico'),
+                            subtitle: Text(
+                              _appLock.hasPin
+                                  ? 'Ativo (${_appLock.pinLength} dígitos • PBKDF2-SHA256) • Atalho Ctrl+L'
+                                  : 'Proteja o acesso ao Nexora com PIN local criptografado',
+                            ),
+                            value: s.biometricsEnabled && _appLock.hasPin,
+                            onChanged: (val) async {
+                              if (val) {
+                                final ok = await showPinSetupDialog(context);
+                                if (ok) {
+                                  await _update((prev) => prev.copyWith(biometricsEnabled: true));
+                                  _notice('Escudo de bloqueio por PIN ativado!');
+                                }
+                              } else {
+                                await _appLock.disablePin();
+                                await _update((prev) => prev.copyWith(biometricsEnabled: false));
+                                _notice('Bloqueio por PIN desativado.');
+                              }
+                            },
                           ),
+                          if (_appLock.hasPin && s.biometricsEnabled) ...[
+                            const Divider(height: 1),
+                            SwitchListTile(
+                              secondary: const Icon(Icons.phonelink_lock_rounded),
+                              title: const Text('Bloquear Automaticamente ao Minimizar'),
+                              subtitle: const Text('Ativa a tela de bloqueio imediatamente ao sair do foco'),
+                              value: s.autoLockOnBackground,
+                              onChanged: (val) =>
+                                  _update((prev) => prev.copyWith(autoLockOnBackground: val)),
+                            ),
+                            const Divider(height: 1),
+                            ListTile(
+                              leading: const Icon(Icons.masks_rounded, color: Colors.amber),
+                              title: const Text('PIN de Camuflagem Anti-Coação (Decoy Mode)'),
+                              subtitle: Text(
+                                _appLock.hasDecoyPin
+                                    ? 'Configurado: abre um ambiente vazio e seguro em caso de emergência'
+                                    : 'Opcional: defina um segundo PIN que oculta todas as conversas reais',
+                              ),
+                              trailing: _appLock.hasDecoyPin
+                                  ? TextButton(
+                                      onPressed: () async {
+                                        await _appLock.removeDecoyPin();
+                                        _notice('PIN de camuflagem removido.');
+                                      },
+                                      child: const Text('Remover'),
+                                    )
+                                  : OutlinedButton(
+                                      onPressed: () async {
+                                        final ok = await showPinSetupDialog(
+                                          context,
+                                          isDecoy: true,
+                                        );
+                                        if (ok) {
+                                          _notice('PIN de camuflagem anti-coação ativado!');
+                                        }
+                                      },
+                                      child: const Text('Configurar'),
+                                    ),
+                            ),
+                            const Divider(height: 1),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                              child: Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                children: [
+                                  FilledButton.tonalIcon(
+                                    onPressed: () => _appLock.lockNow(),
+                                    icon: const Icon(Icons.lock_rounded, size: 17),
+                                    label: const Text('Bloquear Cofre Agora'),
+                                  ),
+                                  OutlinedButton.icon(
+                                    onPressed: () async {
+                                      final ok = await showPinSetupDialog(context);
+                                      if (ok) _notice('PIN principal atualizado com sucesso!');
+                                    },
+                                    icon: const Icon(Icons.pin_outlined, size: 17),
+                                    label: const Text('Alterar PIN Principal'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           const Divider(height: 1),
 
                           // Contatos Bloqueados

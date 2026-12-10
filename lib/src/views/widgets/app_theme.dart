@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 
 abstract final class AppTheme {
   static Color resolveAccentColor(String name) => switch (name) {
+    'cyan' => const Color(0xFF06B6D4),
+    'emerald' => const Color(0xFF10B981),
     'blue' => const Color(0xFF3B82F6),
     'purple' => const Color(0xFF8B5CF6),
     'amber' => const Color(0xFFF59E0B),
@@ -27,23 +29,27 @@ abstract final class AppTheme {
 
     final background = (dark && isAmoled)
         ? Colors.black
-        : (dark ? const Color(0xFF101216) : const Color(0xFFF5F6F8));
+        : (dark ? const Color(0xFF0A0E17) : const Color(0xFFF4F6FB));
 
     final surface = (dark && isAmoled)
-        ? const Color(0xFF101115)
-        : (dark ? const Color(0xFF191C21) : Colors.white);
+        ? const Color(0xFF0D1017)
+        : (dark ? const Color(0xFF121826) : Colors.white);
 
-    final surfaceContainer =
-        dark ? const Color(0xFF232730) : const Color(0xFFEBEEF2);
+    final surfaceContainer = dark
+        ? (isAmoled ? const Color(0xFF161B26) : const Color(0xFF1B2335))
+        : const Color(0xFFE9EEF6);
 
     final outlineVariant = dark
-        ? const Color(0xFF373D47)
-        : const Color(0xFFDCE1E8);
+        ? const Color(0xFF2B3548)
+        : const Color(0xFFD5DCE8);
+
+    final effectivePrimary =
+        dark ? accent : (Color.lerp(accent, const Color(0xFF0B132B), .26) ?? accent);
 
     final scheme = base.copyWith(
-      primary: dark ? accent : Color.lerp(accent, Colors.black, .32),
+      primary: effectivePrimary,
       surface: surface,
-      surfaceContainerLow: Color.lerp(background, surface, .5),
+      surfaceContainerLow: Color.lerp(background, surface, .55),
       surfaceContainer: surfaceContainer,
       surfaceContainerHighest: surfaceContainer,
       outlineVariant: outlineVariant,
@@ -51,7 +57,10 @@ abstract final class AppTheme {
 
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(14),
-      borderSide: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6), width: 1.1),
+      borderSide: BorderSide(
+        color: scheme.outlineVariant.withValues(alpha: dark ? 0.55 : 0.75),
+        width: 1.1,
+      ),
     );
 
     return ThemeData(
@@ -60,7 +69,9 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: background,
       visualDensity: VisualDensity.standard,
       appBarTheme: AppBarTheme(
-        backgroundColor: background,
+        backgroundColor: dark
+            ? Color.lerp(background, surface, 0.45)
+            : Colors.white.withValues(alpha: 0.94),
         foregroundColor: scheme.onSurface,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -69,7 +80,7 @@ abstract final class AppTheme {
           color: scheme.onSurface,
           fontSize: 18,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.3,
+          letterSpacing: -0.35,
         ),
       ),
       cardTheme: CardThemeData(
@@ -78,7 +89,10 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(cardRadius),
-          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.45), width: 1),
+          side: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: dark ? 0.48 : 0.65),
+            width: 1,
+          ),
         ),
       ),
       dialogTheme: DialogThemeData(
@@ -86,18 +100,30 @@ abstract final class AppTheme {
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(cardRadius + 4),
-          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.6), width: 1.2),
+          side: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.65),
+            width: 1.2,
+          ),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
+        backgroundColor: dark ? const Color(0xFF1A2234) : const Color(0xFF0F172A),
+        contentTextStyle: const TextStyle(
+          color: Colors.white,
+          fontSize: 13,
+          fontWeight: FontWeight.w500,
+        ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: effectivePrimary.withValues(alpha: 0.28),
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+        fillColor: scheme.surfaceContainerHighest.withValues(alpha: dark ? 0.38 : 0.45),
         border: border,
         enabledBorder: border,
         focusedBorder: border.copyWith(
@@ -112,8 +138,9 @@ abstract final class AppTheme {
         style: FilledButton.styleFrom(
           minimumSize: const Size(44, 44),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+          elevation: 0,
           textStyle: const TextStyle(
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
             letterSpacing: -0.2,
             fontSize: 13.5,
           ),
@@ -126,7 +153,10 @@ abstract final class AppTheme {
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(44, 42),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.7), width: 1.1),
+          side: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.75),
+            width: 1.1,
+          ),
           textStyle: const TextStyle(
             fontWeight: FontWeight.w600,
             letterSpacing: -0.1,
@@ -137,6 +167,14 @@ abstract final class AppTheme {
           ),
         ),
       ),
+      chipTheme: ChipThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(11),
+        ),
+        side: BorderSide(
+          color: scheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
       dividerTheme: DividerThemeData(
         color: scheme.outlineVariant.withValues(alpha: 0.45),
         space: 1,
@@ -145,10 +183,11 @@ abstract final class AppTheme {
         radius: const Radius.circular(8),
         thickness: WidgetStateProperty.all(5),
         thumbColor: WidgetStateProperty.resolveWith((states) {
-          if (states.contains(WidgetState.hovered) || states.contains(WidgetState.dragged)) {
-            return scheme.primary.withValues(alpha: 0.5);
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.dragged)) {
+            return scheme.primary.withValues(alpha: 0.55);
           }
-          return scheme.onSurfaceVariant.withValues(alpha: 0.2);
+          return scheme.onSurfaceVariant.withValues(alpha: 0.22);
         }),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -175,6 +214,11 @@ abstract final class AppTheme {
         indicatorShape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
         ),
+        selectedIconTheme: IconThemeData(color: scheme.primary, size: 22),
+        unselectedIconTheme: IconThemeData(
+          color: scheme.onSurfaceVariant.withValues(alpha: 0.85),
+          size: 21,
+        ),
         selectedLabelTextStyle: TextStyle(
           color: scheme.primary,
           fontWeight: FontWeight.w700,
@@ -187,21 +231,21 @@ abstract final class AppTheme {
         ),
       ),
       tooltipTheme: TooltipThemeData(
-        waitDuration: const Duration(milliseconds: 500),
+        waitDuration: const Duration(milliseconds: 450),
         showDuration: const Duration(milliseconds: 2500),
         triggerMode: TooltipTriggerMode.longPress,
         decoration: BoxDecoration(
-          color: dark ? const Color(0xFF1F293D) : const Color(0xFF0F172A),
-          borderRadius: BorderRadius.circular(8),
+          color: dark ? const Color(0xFF1E293B) : const Color(0xFF0F172A),
+          borderRadius: BorderRadius.circular(9),
           border: Border.all(
-            color: outlineVariant.withValues(alpha: 0.35),
+            color: outlineVariant.withValues(alpha: 0.45),
             width: 1,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
+              color: Colors.black.withValues(alpha: 0.28),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
             ),
           ],
         ),
@@ -213,10 +257,10 @@ abstract final class AppTheme {
       ),
       sliderTheme: SliderThemeData(
         activeTrackColor: scheme.primary,
-        inactiveTrackColor: scheme.primary.withValues(alpha: 0.24),
+        inactiveTrackColor: scheme.primary.withValues(alpha: 0.22),
         thumbColor: scheme.primary,
         overlayColor: scheme.primary.withValues(alpha: 0.14),
-        trackHeight: 3.5,
+        trackHeight: 4.0,
       ),
       pageTransitionsTheme: (animations && !reduceMotion)
           ? const PageTransitionsTheme(
@@ -286,17 +330,18 @@ class PageHeading extends StatelessWidget {
         Text(
           title,
           style: theme.textTheme.headlineMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.7,
-            height: 1.15,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.8,
+            height: 1.12,
           ),
         ),
         if (description case final subtitle?) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Text(
             subtitle,
             style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.9),
+              height: 1.35,
             ),
           ),
         ],
@@ -318,7 +363,12 @@ class PageHeading extends StatelessWidget {
               children: [
                 Expanded(child: heading),
                 const SizedBox(width: 16),
-                Flexible(child: Align(alignment: AlignmentDirectional.centerEnd, child: controls)),
+                Flexible(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: controls,
+                  ),
+                ),
               ],
             )
           : Column(
@@ -329,7 +379,7 @@ class PageHeading extends StatelessWidget {
   }
 }
 
-class FrostedCard extends StatelessWidget {
+class FrostedCard extends StatefulWidget {
   const FrostedCard({
     super.key,
     required this.child,
@@ -339,6 +389,7 @@ class FrostedCard extends StatelessWidget {
     this.borderColor,
     this.border,
     this.backgroundColor,
+    this.elevated = false,
     this.onTap,
   });
 
@@ -349,59 +400,154 @@ class FrostedCard extends StatelessWidget {
   final Color? borderColor;
   final BoxBorder? border;
   final Color? backgroundColor;
+  final bool elevated;
   final VoidCallback? onTap;
 
+  @override
+  State<FrostedCard> createState() => _FrostedCardState();
+}
+
+class _FrostedCardState extends State<FrostedCard> {
+  bool _hovered = false;
+
   BorderRadius _resolveRadius() {
-    if (borderRadius is BorderRadius) {
-      return borderRadius as BorderRadius;
+    if (widget.borderRadius is BorderRadius) {
+      return widget.borderRadius as BorderRadius;
     }
-    if (borderRadius is num) {
-      return BorderRadius.circular((borderRadius as num).toDouble());
+    if (widget.borderRadius is num) {
+      return BorderRadius.circular((widget.borderRadius as num).toDouble());
     }
     return BorderRadius.circular(18.0);
   }
 
-  BoxBorder _resolveBorder(ColorScheme colors) {
-    if (border != null) return border!;
-    final color = borderColor ?? colors.outlineVariant.withValues(alpha: 0.45);
-    return Border.all(color: color, width: borderWidth);
+  BoxBorder _resolveBorder(ColorScheme colors, bool isDark) {
+    if (widget.border != null) return widget.border!;
+    if (_hovered && widget.onTap != null) {
+      return Border.all(
+        color: colors.primary.withValues(alpha: 0.48),
+        width: widget.borderWidth,
+      );
+    }
+    final color = widget.borderColor ??
+        colors.outlineVariant.withValues(alpha: isDark ? 0.52 : 0.7);
+    return Border.all(color: color, width: widget.borderWidth);
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final radius = _resolveRadius();
-    final effectiveBorder = _resolveBorder(colors);
+    final effectiveBorder = _resolveBorder(colors, isDark);
 
-    Widget content = Padding(padding: padding, child: child);
-    if (onTap != null) {
-      content = Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: radius,
-          onTap: onTap,
-          child: content,
+    Widget content = Padding(padding: widget.padding, child: widget.child);
+    if (widget.onTap != null) {
+      content = MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: widget.onTap,
+            child: content,
+          ),
         ),
       );
     }
 
-    return DecoratedBox(
+    final baseBg = widget.backgroundColor ?? colors.surface;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
       decoration: BoxDecoration(
-        color: backgroundColor ?? colors.surface,
+        color: baseBg,
+        gradient: widget.backgroundColor == null && isDark
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.lerp(baseBg, Colors.white, _hovered ? 0.045 : 0.025) ?? baseBg,
+                  baseBg,
+                ],
+              )
+            : null,
         borderRadius: radius,
         border: effectiveBorder,
+        boxShadow: (widget.elevated || (_hovered && widget.onTap != null))
+            ? [
+                BoxShadow(
+                  color: isDark
+                      ? Colors.black.withValues(alpha: 0.35)
+                      : colors.primary.withValues(alpha: 0.08),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
+                ),
+              ]
+            : null,
       ),
       child: ClipRRect(borderRadius: radius, child: content),
     );
   }
 }
 
+/// Fundo ambiental com brilhos radiais suaves para telas de destaque.
+class AmbientBackdrop extends StatelessWidget {
+  const AmbientBackdrop({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(-0.65, -0.75),
+                radius: 1.25,
+                colors: [
+                  colors.primary.withValues(alpha: isDark ? 0.11 : 0.08),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+          ),
+        ),
+        IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0.75, 0.85),
+                radius: 1.1,
+                colors: [
+                  colors.tertiary.withValues(alpha: isDark ? 0.07 : 0.05),
+                  Colors.transparent,
+                ],
+              ),
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
 class PageFrame extends StatelessWidget {
-  const PageFrame({super.key, required this.child, this.maxWidth = 920});
+  const PageFrame({super.key, required this.child, this.maxWidth = 940});
   final Widget child;
   final double maxWidth;
 
-  static double gutter(double width) => width < 420 ? 14 : (width < 720 ? 20 : 28);
+  static double gutter(double width) =>
+      width < 420 ? 14 : (width < 720 ? 20 : 28);
 
   @override
   Widget build(BuildContext context) => Align(
@@ -418,13 +564,25 @@ class BrandMark extends StatelessWidget {
   final double size;
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(size * .24),
-      child: Image.asset(
-        'assets/icon.png',
-        width: size,
-        height: size,
-        filterQuality: FilterQuality.high,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * .26),
+        boxShadow: [
+          BoxShadow(
+            color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.22),
+            blurRadius: 10,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * .26),
+        child: Image.asset(
+          'assets/icon.png',
+          width: size,
+          height: size,
+          filterQuality: FilterQuality.high,
+        ),
       ),
     );
   }

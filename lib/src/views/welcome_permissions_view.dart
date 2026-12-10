@@ -195,8 +195,8 @@ class _WelcomePermissionsViewState extends State<WelcomePermissionsView> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final permState = _permissions.state;
-    final nickname = _user.currentUser.nickname?.isNotEmpty == true
-        ? _user.currentUser.nickname!
+    final nickname = _user.currentUser.nickname.isNotEmpty
+        ? _user.currentUser.nickname
         : 'Amigo';
 
     return Scaffold(

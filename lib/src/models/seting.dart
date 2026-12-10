@@ -6,7 +6,7 @@ class Setting {
   final String languageCode;
   final bool isDarkMode;
   final bool isAmoledMode;
-  final String accentColor; // 'mint', 'blue', 'purple', 'amber', 'crimson', 'monochrome'
+  final String accentColor; // 'mint', 'cyan', 'emerald', 'blue', 'purple', 'amber', 'crimson', 'monochrome'
   final double fontSize;
   final bool animationsEnabled;
   final int connectionTimeoutSeconds;
@@ -16,7 +16,7 @@ class Setting {
   final String navigationStyle; // 'auto', 'side', 'bottom'
   final String layoutDensity; // 'comfortable', 'compact'
   final String chatBubbleStyle; // 'modern', 'minimal', 'bubble'
-  final String chatWallpaper; // 'none', 'mesh', 'grid', 'dots'
+  final String chatWallpaper; // 'none', 'mesh', 'aurora', 'hex', 'grid', 'dots'
   final bool stealthMode; // Modo furtivo com proteção anti-ombro (blur temporário)
   final double cardRadius; // 8.0 (discreto), 16.0 (moderno), 24.0 (suave)
   final bool showSecurityInspector; // HUD de métricas criptográficas no chat
@@ -49,6 +49,7 @@ class Setting {
   // Conexão P2P avançada, privacidade e armazenamento
   final String stunServer; // Servidor STUN/ICE para bypass de NAT
   final bool biometricsEnabled; // Bloqueio por biometria / PIN
+  final bool autoLockOnBackground; // Bloquear automaticamente ao minimizar o app
   final bool autoDownloadFiles; // Download automático de arquivos até 5MB
   final bool readReceipts; // Confirmação de leitura e recebimento
   final bool linkPreviews; // Pré-visualização de links da web (off preserva IP/DNS)
@@ -91,6 +92,7 @@ class Setting {
     this.videoHardwareAcceleration = true,
     this.stunServer = 'stun:stun.l.google.com:19302',
     this.biometricsEnabled = false,
+    this.autoLockOnBackground = true,
     this.autoDownloadFiles = false,
     this.readReceipts = true,
     this.linkPreviews = false,
@@ -134,6 +136,7 @@ class Setting {
     bool? videoHardwareAcceleration,
     String? stunServer,
     bool? biometricsEnabled,
+    bool? autoLockOnBackground,
     bool? autoDownloadFiles,
     bool? readReceipts,
     bool? linkPreviews,
@@ -185,6 +188,7 @@ class Setting {
         videoHardwareAcceleration ?? this.videoHardwareAcceleration,
     stunServer: stunServer ?? this.stunServer,
     biometricsEnabled: biometricsEnabled ?? this.biometricsEnabled,
+    autoLockOnBackground: autoLockOnBackground ?? this.autoLockOnBackground,
     autoDownloadFiles: autoDownloadFiles ?? this.autoDownloadFiles,
     readReceipts: readReceipts ?? this.readReceipts,
     linkPreviews: linkPreviews ?? this.linkPreviews,
@@ -230,6 +234,7 @@ class Setting {
     'vha': videoHardwareAcceleration,
     'stun': stunServer,
     'bio': biometricsEnabled,
+    'alob': autoLockOnBackground,
     'adf': autoDownloadFiles,
     'rr': readReceipts,
     'lp': linkPreviews,
@@ -243,6 +248,8 @@ class Setting {
     final rawColor = map['c'] as String? ?? 'mint';
     final accentColor = const [
       'mint',
+      'cyan',
+      'emerald',
       'blue',
       'purple',
       'amber',
@@ -282,9 +289,9 @@ class Setting {
             ? rawBubble
             : 'modern';
 
-    final rawWallpaper = map['cw'] as String? ?? 'mesh';
+    final rawWallpaper = map['cw'] as String? ?? 'aurora';
     final chatWallpaper =
-        const ['none', 'mesh', 'grid', 'dots'].contains(rawWallpaper)
+        const ['none', 'mesh', 'aurora', 'hex', 'grid', 'dots'].contains(rawWallpaper)
             ? rawWallpaper
             : 'mesh';
 
@@ -353,6 +360,7 @@ class Setting {
       videoHardwareAcceleration: map['vha'] as bool? ?? true,
       stunServer: map['stun'] as String? ?? 'stun:stun.l.google.com:19302',
       biometricsEnabled: map['bio'] as bool? ?? false,
+      autoLockOnBackground: map['alob'] as bool? ?? true,
       autoDownloadFiles: map['adf'] as bool? ?? false,
       readReceipts: map['rr'] as bool? ?? true,
       linkPreviews: map['lp'] as bool? ?? false,

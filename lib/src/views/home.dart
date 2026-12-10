@@ -7,9 +7,11 @@ import 'package:nexora/src/services/group_invitation_service.dart';
 import 'package:nexora/src/services/identity_protocol.dart';
 import 'package:nexora/src/services/local_data_service.dart';
 import 'package:nexora/src/services/settings_services.dart';
+import 'package:nexora/src/utils/qr_code.dart';
 import 'package:nexora/src/views/widgets/app_theme.dart';
 import 'package:nexora/src/views/widgets/category_chip_strip.dart';
 import 'package:nexora/src/views/widgets/conversation_tile.dart';
+import 'package:nexora/src/views/widgets/crypto_avatar.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -65,6 +67,110 @@ class _HomePageState extends State<HomePage> {
         ),
       );
     }
+  }
+
+  void _showMyIdentityQrDialog() {
+    final user = _service.currentUser;
+    if (user.publicKey.isEmpty) return;
+    final colors = Theme.of(context).colorScheme;
+
+    showDialog<void>(
+      context: context,
+      builder: (dlgCtx) => AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.qr_code_2_rounded, color: colors.primary, size: 24),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                'Seu Cartão de Contato P2P',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: SizedBox(
+          width: 310,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: [
+                      BoxShadow(
+                        color: colors.primary.withValues(alpha: 0.2),
+                        blurRadius: 16,
+                      ),
+                    ],
+                  ),
+                  child: CustomPaint(
+                    size: const Size(195, 195),
+                    painter: QrCodePainter(
+                      data: user.publicKey,
+                      color: const Color(0xFF0A0E17),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  user.nickname.isEmpty ? 'Identidade Local' : user.nickname,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Compartilhe este QR Code ou chave pública Ed25519 para iniciar conversas criptografadas.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: colors.onSurfaceVariant,
+                    height: 1.35,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: colors.outlineVariant.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: SelectableText(
+                    user.publicKey,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              Navigator.pop(dlgCtx);
+              _copyMyKey();
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('Copiar Chave'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dlgCtx),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _open(Conversation conversation) {
@@ -651,6 +757,7 @@ class _HomePageState extends State<HomePage> {
     final totalCount = nonCommunity.length;
     final directCount = nonCommunity.where((c) => !c.isGroup && !c.isSavedMessages).length;
     final groupsCount = nonCommunity.where((c) => c.isGroup).length;
+    final pinnedCount = nonCommunity.where((c) => c.isPinned || c.unreadCount > 0).length;
     final categories = <String, String>{
       for (final chat in nonCommunity)
         if (chat.category.isNotEmpty) chat.category.toLowerCase(): chat.category,
@@ -663,6 +770,9 @@ class _HomePageState extends State<HomePage> {
       }
       if (_chatFilter == 'groups') {
         return c.isGroup;
+      }
+      if (_chatFilter == 'pinned') {
+        return c.isPinned || c.unreadCount > 0;
       }
       return true;
     });
@@ -692,33 +802,29 @@ class _HomePageState extends State<HomePage> {
               children: [
                 PageHeading(
                   title: 'Conversas',
+                  description: 'Mensagens P2P criptografadas ponta a ponta, voz, vídeo 4K e ferramentas colaborativas.',
                   actions: [
                     FilledButton.icon(
                       onPressed: _create,
-                      icon: const Icon(Icons.add_rounded, size: 19),
+                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
                       label: const Text('Nova conversa'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: _createGroup,
+                      icon: const Icon(Icons.group_add_rounded, size: 18),
+                      label: const Text('Criar grupo'),
                     ),
                     PopupMenuButton<VoidCallback>(
                       tooltip: 'Mais ações de conversa',
                       onSelected: (action) => action(),
                       itemBuilder: (context) => [
                         PopupMenuItem(
-                          value: _createGroup,
-                          child: const Row(
-                            children: [
-                              Icon(Icons.group_add_rounded, size: 18),
-                              SizedBox(width: 10),
-                              Text('Criar grupo'),
-                            ],
-                          ),
-                        ),
-                        PopupMenuItem(
                           value: _joinGroup,
                           child: const Row(
                             children: [
                               Icon(Icons.login_rounded, size: 18),
                               SizedBox(width: 10),
-                              Text('Entrar em grupo'),
+                              Text('Entrar em grupo com convite'),
                             ],
                           ),
                         ),
@@ -731,11 +837,21 @@ class _HomePageState extends State<HomePage> {
                             children: [
                               Icon(Icons.bookmark_outline_rounded, size: 18),
                               SizedBox(width: 10),
-                              Text('Mensagens salvas'),
+                              Text('Mensagens salvas (Cofre)'),
                             ],
                           ),
                         ),
-                        if (user.publicKey.isNotEmpty)
+                        if (user.publicKey.isNotEmpty) ...[
+                          PopupMenuItem(
+                            value: _showMyIdentityQrDialog,
+                            child: const Row(
+                              children: [
+                                Icon(Icons.qr_code_2_rounded, size: 18),
+                                SizedBox(width: 10),
+                                Text('Meu QR Code de contato'),
+                              ],
+                            ),
+                          ),
                           PopupMenuItem(
                             value: _copyMyKey,
                             child: const Row(
@@ -746,14 +862,15 @@ class _HomePageState extends State<HomePage> {
                               ],
                             ),
                           ),
+                        ],
                       ],
                       icon: Container(
-                        padding: const EdgeInsets.all(8),
+                        padding: const EdgeInsets.all(8.5),
                         decoration: BoxDecoration(
                           color: colors.surfaceContainerHighest.withValues(alpha: 0.4),
                           borderRadius: BorderRadius.circular(12),
                           border: Border.all(
-                            color: colors.outlineVariant.withValues(alpha: isDark ? 0.35 : 0.6),
+                            color: colors.outlineVariant.withValues(alpha: isDark ? 0.4 : 0.65),
                           ),
                         ),
                         child: Icon(Icons.more_horiz_rounded, size: 18, color: colors.onSurface),
@@ -761,7 +878,152 @@ class _HomePageState extends State<HomePage> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 16),
+
+                // Card Hero de Identidade Criptográfica & Atalhos Rápidos
+                if (user.publicKey.isNotEmpty) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          colors.primary.withValues(alpha: isDark ? 0.14 : 0.09),
+                          colors.surface,
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: colors.primary.withValues(alpha: isDark ? 0.32 : 0.25),
+                      ),
+                    ),
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CryptoAvatar(
+                              seedKey: user.publicKey,
+                              title: user.nickname.isEmpty ? 'N' : user.nickname,
+                              size: 40,
+                              isOnline: true,
+                            ),
+                            const SizedBox(width: 12),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      user.nickname.isEmpty
+                                          ? 'Sua Identidade Ed25519'
+                                          : user.nickname,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13.8,
+                                        letterSpacing: -0.2,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6.5,
+                                        vertical: 1.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.primary.withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Text(
+                                        'E2EE LOCAL',
+                                        style: TextStyle(
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w800,
+                                          color: colors.primary,
+                                          letterSpacing: 0.4,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Chave: ${AppTheme.formatKeyPreview(user.publicKey)}',
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11.5,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            FilledButton.tonalIcon(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(36, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
+                                ),
+                              ),
+                              onPressed: _copyMyKey,
+                              icon: const Icon(Icons.copy_rounded, size: 15),
+                              label: const Text(
+                                'Copiar Chave',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(36, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
+                                ),
+                              ),
+                              onPressed: _showMyIdentityQrDialog,
+                              icon: const Icon(Icons.qr_code_2_rounded, size: 16),
+                              label: const Text(
+                                'QR Code',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(36, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
+                                ),
+                              ),
+                              onPressed: () async {
+                                final vault = await _service.getOrCreateSavedMessages();
+                                if (mounted) _open(vault);
+                              },
+                              icon: const Icon(Icons.bookmark_outline_rounded, size: 16),
+                              label: const Text(
+                                'Cofre',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
                 TextField(
                   controller: _searchController,
                   decoration: InputDecoration(
@@ -827,6 +1089,13 @@ class _HomePageState extends State<HomePage> {
                         'Grupos',
                         Icons.groups_rounded,
                         groupsCount,
+                      ),
+                      const SizedBox(width: 8),
+                      _buildFilterChip(
+                        'pinned',
+                        'Fixadas & Novas',
+                        Icons.push_pin_rounded,
+                        pinnedCount,
                       ),
                     ],
                   ),

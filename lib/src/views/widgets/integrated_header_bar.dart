@@ -167,10 +167,6 @@ class _IntegratedHeaderBarState extends State<IntegratedHeaderBar>
     if (mounted) setState(() {});
   }
 
-  void _showTabContextMenu(BuildContext context, TapDownDetails details, ConversationTab tab) {
-    _showTabContextMenuAt(context, details.globalPosition, tab);
-  }
-
   void _showTabContextMenuAt(BuildContext context, Offset globalPosition, ConversationTab tab) {
     if (tab.isHome) return;
     final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;

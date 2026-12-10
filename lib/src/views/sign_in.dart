@@ -102,14 +102,16 @@ class _SignInPageState extends State<SignInPage> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final trimmedName = _nickname.text.trim();
 
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: FrostedCard(
-            borderRadius: 22,
-            padding: const EdgeInsets.all(28),
+    return AmbientBackdrop(
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: FrostedCard(
+              elevated: true,
+              borderRadius: 24,
+              padding: const EdgeInsets.all(28),
             child: Form(
               key: _form,
               child: Column(
@@ -318,6 +320,7 @@ class _SignInPageState extends State<SignInPage> {
                   ),
                 ],
               ),
+            ),
             ),
           ),
         ),

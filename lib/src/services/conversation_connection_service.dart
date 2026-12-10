@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -105,6 +106,8 @@ class ConversationConnectionService extends ChangeNotifier {
   final _protectedTransfers = <ProtectedTransfer, String>{};
   final _subscriptions = <StreamSubscription<DecryptedMessage>>[];
   final _messages = StreamController<DecryptedMessage>.broadcast();
+  final _checklistUpdates = StreamController<
+      ({String checklistId, int itemIndex, String actorId, bool checked})>.broadcast();
   late String _selected;
   late String _focusedCallPeer;
   int _id = DateTime.now().microsecondsSinceEpoch;
@@ -113,6 +116,7 @@ class ConversationConnectionService extends ChangeNotifier {
   static const _filePrefix = 'NEXORA_FILE_V1:';
   static const _voicePrefix = 'NEXORA_COMMUNITY_VOICE_V1:';
   static const _roomPrefix = 'NEXORA_COMMUNITY_ROOM_V1:';
+  static const _checklistSyncPrefix = 'NEXORA_CHECKLIST_SYNC_V1:';
   CommunityVoiceRoom? _voiceRoom;
   bool _voiceMuted = true;
   final _remoteVoiceRooms = <String, String>{};
@@ -135,6 +139,8 @@ class ConversationConnectionService extends ChangeNotifier {
   ];
 
   Stream<DecryptedMessage> get messages => _messages.stream;
+  Stream<({String checklistId, int itemIndex, String actorId, bool checked})>
+      get checklistUpdates => _checklistUpdates.stream;
   String get remotePublicKey => _selected;
   List<String> get peerKeys => _peers.keys.toList(growable: false);
   P2PConnectionService? get _peer => _peers[_selected];
@@ -416,6 +422,38 @@ class ConversationConnectionService extends ChangeNotifier {
       targets,
       warning: warning,
       channel: channel,
+    );
+  }
+
+  /// Envia um arquivo local já preparado (ex: imagem, vídeo ou áudio agendado)
+  /// diretamente para todos os pares P2P conectados na conversa.
+  Future<void> sendLocalFile(
+    File file, {
+    String? fileName,
+  }) async {
+    final targets = _connectedFileTargets
+        .where((t) => !t.isBusy)
+        .toList(growable: false);
+    if (targets.isEmpty) {
+      throw StateError(
+        'Aguarde transferências ativas ou conecte-se ao participante para enviar a mídia agendada.',
+      );
+    }
+    if (!await file.exists()) {
+      throw StateError('O arquivo de mídia agendado não foi encontrado no dispositivo.');
+    }
+    final size = await file.length();
+    final effectiveName = (fileName != null && fileName.trim().isNotEmpty)
+        ? fileName.trim()
+        : file.uri.pathSegments.last;
+    await Future.wait(
+      targets.map(
+        (target) => target.sendFile(
+          name: effectiveName,
+          size: size,
+          bytes: file.openRead(),
+        ),
+      ),
     );
   }
 
@@ -771,7 +809,16 @@ class ConversationConnectionService extends ChangeNotifier {
   bool _canReplicate(Map<String, dynamic> rich) =>
       rich['nx_type'] == 'rich' &&
       rich['text'] is String &&
-      (rich['mediaType'] == null || rich['mediaType'] == 'text') &&
+      (rich['mediaType'] == null ||
+          const [
+            'text',
+            'checklist',
+            'sketch',
+            'poll',
+            'image',
+            'video',
+            'audio_file',
+          ].contains(rich['mediaType'])) &&
       rich['isViewOnce'] != true &&
       rich['ephemeralSeconds'] == null;
 
@@ -808,6 +855,14 @@ class ConversationConnectionService extends ChangeNotifier {
       Map<String, List<String>> pollVotes = {};
       bool isViewOnce = false;
       int? ephemeralSeconds;
+      String? checklistId;
+      String? checklistTitle;
+      List<String>? checklistItems;
+      Map<String, List<String>> checklistDone = {};
+      String? sketchData;
+      String? mediaFileName;
+      int? mediaFileSize;
+      String? mediaPreviewBase64;
 
       if (content.startsWith('{"nx_type":"rich"')) {
         try {
@@ -837,6 +892,24 @@ class ConversationConnectionService extends ChangeNotifier {
               }
             }
           }
+          checklistId = rich['checklistId'] as String?;
+          checklistTitle = rich['checklistTitle'] as String?;
+          if (rich['checklistItems'] is List) {
+            checklistItems = List<String>.from(rich['checklistItems'] as List);
+          }
+          if (rich['checklistDone'] is Map) {
+            final rawDone = rich['checklistDone'] as Map;
+            for (final entry in rawDone.entries) {
+              if (entry.value is List) {
+                checklistDone[entry.key.toString()] =
+                    List<String>.from(entry.value as List);
+              }
+            }
+          }
+          sketchData = rich['sketchData'] as String?;
+          mediaFileName = rich['mediaFileName'] as String?;
+          mediaFileSize = (rich['mediaFileSize'] as num?)?.toInt();
+          mediaPreviewBase64 = rich['mediaPreviewBase64'] as String?;
           isViewOnce = rich['isViewOnce'] as bool? ?? false;
           ephemeralSeconds = rich['ephemeralSeconds'] as int?;
         } catch (_) {}
@@ -864,6 +937,14 @@ class ConversationConnectionService extends ChangeNotifier {
           pollVotes: pollVotes,
           isViewOnce: isViewOnce,
           ephemeralSeconds: ephemeralSeconds,
+          checklistId: checklistId,
+          checklistTitle: checklistTitle,
+          checklistItems: checklistItems,
+          checklistDone: checklistDone,
+          sketchData: sketchData,
+          mediaFileName: mediaFileName,
+          mediaFileSize: mediaFileSize,
+          mediaPreviewBase64: mediaPreviewBase64,
         ),
       );
 
@@ -904,6 +985,15 @@ class ConversationConnectionService extends ChangeNotifier {
         final queue = _historyQueues.putIfAbsent(peer, SerialTaskQueue.new);
         final body = message.content.substring(_historyPrefix.length);
         unawaited(queue.run(() => _receiveHistory(peer, body)));
+      }
+      return;
+    }
+    if (message.content.startsWith(_checklistSyncPrefix)) {
+      if (message.senderId == peer && !LocalDataService.instance.isBlocked(peer)) {
+        _receiveChecklistSync(
+          peer,
+          message.content.substring(_checklistSyncPrefix.length),
+        );
       }
       return;
     }
@@ -1003,6 +1093,51 @@ class ConversationConnectionService extends ChangeNotifier {
     _emit(localUserId, content, DateTime.now().toUtc());
   }
 
+  void _receiveChecklistSync(String peer, String raw) {
+    if (_closed || raw.length > 2048) return;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final cid = map['cid'] as String?;
+      final idx = map['idx'] as int?;
+      final done = map['done'] as bool?;
+      if (cid == null ||
+          cid.isEmpty ||
+          cid.length > 64 ||
+          idx == null ||
+          idx < 0 ||
+          idx > 50 ||
+          done == null) {
+        return;
+      }
+      _checklistUpdates.add((
+        checklistId: cid,
+        itemIndex: idx,
+        actorId: peer,
+        checked: done,
+      ));
+    } catch (_) {}
+  }
+
+  Future<void> sendChecklistToggle({
+    required String checklistId,
+    required int itemIndex,
+    required bool checked,
+  }) async {
+    if (_closed || conversation.isSavedMessages) return;
+    final targets = _peers.values
+        .where((p) => p.isConnected && !LocalDataService.instance.isBlocked(p.remotePublicKey))
+        .toList(growable: false);
+    if (targets.isEmpty) return;
+    final frame = '$_checklistSyncPrefix${jsonEncode({
+      'cid': checklistId,
+      'idx': itemIndex,
+      'done': checked,
+    })}';
+    await Future.wait(
+      targets.map((peer) => peer.sendMessage(frame).catchError((Object _) => '')),
+    );
+  }
+
   Future<void> disconnect() async {
     await leaveVoiceRoom();
     await Future.wait(_peers.values.map((peer) => peer.disconnect()));
@@ -1020,6 +1155,7 @@ class ConversationConnectionService extends ChangeNotifier {
     await Future.wait(_fileTransfers.values.map((f) => f.close()));
     await clearProtectedTransfers();
     await Future.wait(_peers.values.map((peer) => peer.close()));
+    await _checklistUpdates.close();
     await _messages.close();
   }
 }
