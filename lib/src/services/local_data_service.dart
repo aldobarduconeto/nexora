@@ -12,6 +12,7 @@ import 'package:nexora/src/models/mirrored_device.dart';
 import 'package:nexora/src/models/user.dart';
 import 'package:nexora/src/services/app_lock_service.dart';
 import 'package:nexora/src/services/identity_protocol.dart';
+import 'package:nexora/src/services/local_conversation_store.dart';
 import 'package:nexora/src/utils/serial_task_queue.dart';
 import 'package:uuid/uuid.dart';
 
@@ -19,7 +20,10 @@ class LocalDataService extends ChangeNotifier {
   LocalDataService({
     User? initialUser,
     FlutterSecureStorage storage = const FlutterSecureStorage(),
+    LocalConversationStore? conversationStore,
   }) : _storage = storage,
+       _conversationStore =
+           conversationStore ?? LocalConversationStore(storage: storage),
        _currentUser = initialUser ?? _createLocalUser(nickname: '');
 
   static final LocalDataService instance = LocalDataService();
@@ -32,6 +36,7 @@ class LocalDataService extends ChangeNotifier {
   List<MirroredDevice> _mirroredDevices = const [];
   final _tasks = SerialTaskQueue();
   final FlutterSecureStorage _storage;
+  final LocalConversationStore _conversationStore;
 
   List<MirroredDevice> get mirroredDevices => _mirroredDevices;
 
@@ -140,7 +145,9 @@ class LocalDataService extends ChangeNotifier {
       throw const FormatException('Chave privada inválida.');
     }
     final identity = await _ed25519.newKeyPairFromSeed(privateSeed);
-    final extractedKey = base64Encode((await identity.extractPublicKey()).bytes);
+    final extractedKey = base64Encode(
+      (await identity.extractPublicKey()).bytes,
+    );
     if (extractedKey != publicKey) {
       throw StateError('A chave privada não corresponde à conta.');
     }
@@ -163,9 +170,8 @@ class LocalDataService extends ChangeNotifier {
     }
     final identity = await _ed25519.newKeyPair();
     final publicKey = base64Encode((await identity.extractPublicKey()).bytes);
-    final user = _createLocalUser(
-      nickname: normalized,
-    ).copyWith(id: publicKey, publicKey: publicKey, clearNickname: false);
+    final user = _createLocalUser(nickname: normalized)
+        .copyWith(id: publicKey, publicKey: publicKey, clearNickname: false);
     await _write(
       key: _accountStorageKey,
       value: await _serializeAccount(user, identity),
@@ -290,67 +296,57 @@ class LocalDataService extends ChangeNotifier {
   List<Conversation> get conversations =>
       AppLockService.instance.isDecoyActive ? const [] : _activeConversations;
 
-  String get _key =>
-      'nexora.conversations.v2.${base64UrlEncode(utf8.encode(_owner!))}';
-
-  Future<void> load(
-    String ownerId, {
-    int retentionMinutes = 0,
-  }) => _tasks.run(() async {
-    final owner = IdentityProtocol.normalize(ownerId);
-    _owner = owner;
-    _contactNames.clear();
-    _setConversations(const []);
-    final raw = await _read(key: _key);
-    if (raw != null) {
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
-      if (decoded['v'] != 2 || decoded['owner'] != owner) {
-        throw const FormatException('Dados de conversas inválidos.');
-      }
-      final contacts = decoded['contacts'] as Map<String, dynamic>? ?? {};
-      for (final entry in contacts.entries) {
-        final key = IdentityProtocol.normalize(entry.key);
-        final name = entry.value as String;
-        if (name.trim().isNotEmpty && name.length <= 32) {
-          _contactNames[key] = name;
+  Future<void> load(String ownerId, {int retentionMinutes = 0}) =>
+      _tasks.run(() async {
+        final owner = IdentityProtocol.normalize(ownerId);
+        _owner = owner;
+        _contactNames.clear();
+        _setConversations(const []);
+        final payload = await _conversationStore.load(owner);
+        if (payload != null) {
+          for (final entry in payload.contacts.entries) {
+            final key = IdentityProtocol.normalize(entry.key);
+            final name = entry.value;
+            if (name.trim().isNotEmpty && name.length <= 32) {
+              _contactNames[key] = name;
+            }
+          }
+          final loaded = payload.conversations;
+          final cutoff = DateTime.now().subtract(
+            Duration(minutes: retentionMinutes),
+          );
+          for (final c in loaded) {
+            final isValidParticipants = c.isSavedMessages
+                ? (c.participantIds.length == 1 &&
+                      c.participantIds.contains(owner))
+                : (c.participantIds.toSet().length == c.participantIds.length &&
+                      c.participantIds.contains(owner) &&
+                      (c.isGroup
+                          ? c.isCommunity || c.participantIds.length >= 3
+                          : c.participantIds.length == 2));
+            if (!isValidParticipants) {
+              throw const FormatException('Participantes inválidos.');
+            }
+            for (final participant in c.participantIds) {
+              IdentityProtocol.normalize(participant);
+            }
+          }
+          final filtered = loaded.map((c) {
+            final messages = c.messages
+                .where(
+                  (m) =>
+                      m.historyDeleted ||
+                      retentionMinutes <= 0 ||
+                      !m.receivedAt.isBefore(cutoff),
+                )
+                .toList();
+            return c.copyWith(messages: messages);
+          }).toList();
+          _setConversations(filtered);
+          await _persist(_conversations);
         }
-      }
-      final loaded = (decoded['conversations'] as List)
-          .map((v) => Conversation.fromMap(v as Map<String, dynamic>))
-          .toList();
-      final cutoff = DateTime.now().subtract(
-        Duration(minutes: retentionMinutes),
-      );
-      for (final c in loaded) {
-        final isValidParticipants = c.isSavedMessages
-            ? (c.participantIds.length == 1 && c.participantIds.contains(owner))
-            : (c.participantIds.toSet().length == c.participantIds.length &&
-                c.participantIds.contains(owner) &&
-                (c.isGroup
-                    ? c.isCommunity || c.participantIds.length >= 3
-                    : c.participantIds.length == 2));
-        if (!isValidParticipants) {
-          throw const FormatException('Participantes inválidos.');
-        }
-        for (final participant in c.participantIds) {
-          IdentityProtocol.normalize(participant);
-        }
-      }
-      final filtered = loaded.map((c) {
-        final messages = c.messages
-            .where(
-              (m) =>
-                  m.historyDeleted || retentionMinutes <= 0 ||
-                  !m.receivedAt.isBefore(cutoff),
-            )
-            .toList();
-        return c.copyWith(messages: messages);
-      }).toList();
-      _setConversations(filtered);
-      await _persist(_conversations);
-    }
-    notifyListeners();
-  });
+        notifyListeners();
+      });
 
   Future<Conversation> createConversation({
     required String title,
@@ -381,7 +377,8 @@ class LocalDataService extends ChangeNotifier {
     }
     for (final existing in _conversations) {
       if (isGroup && existing.id == groupId) {
-        if (!existing.isGroup || existing.isCommunity != isCommunity ||
+        if (!existing.isGroup ||
+            existing.isCommunity != isCommunity ||
             existing.participantIds.length != participants.length ||
             !existing.participantIds.toSet().containsAll(participants)) {
           throw const FormatException(
@@ -493,8 +490,12 @@ class LocalDataService extends ChangeNotifier {
         if (name.length > 32) {
           throw ArgumentError('Use até 32 caracteres no nome da categoria.');
         }
-        final existing = _conversations.where((item) =>
-            !item.isCommunity && item.category.toLowerCase() == name.toLowerCase())
+        final existing = _conversations
+            .where(
+              (item) =>
+                  !item.isCommunity &&
+                  item.category.toLowerCase() == name.toLowerCase(),
+            )
             .firstOrNull;
         final label = existing?.category ?? name;
         if (_conversations[index].category == label) return;
@@ -521,9 +522,7 @@ class LocalDataService extends ChangeNotifier {
     final index = _conversations.indexWhere((c) => c.id == id);
     if (index == -1) return;
     final updated = [..._conversations];
-    updated[index] = updated[index].copyWith(
-      isMuted: !updated[index].isMuted,
-    );
+    updated[index] = updated[index].copyWith(isMuted: !updated[index].isMuted);
     _setConversations(updated);
     notifyListeners();
     await _persist(updated);
@@ -540,7 +539,9 @@ class LocalDataService extends ChangeNotifier {
     if (ownerKey == null) throw StateError('Identidade não inicializada.');
     final normalized = title.trim();
     if (normalized.isEmpty || normalized.length > 48) {
-      throw ArgumentError('O nome da comunidade deve ter entre 1 e 48 caracteres.');
+      throw ArgumentError(
+        'O nome da comunidade deve ter entre 1 e 48 caracteres.',
+      );
     }
     final participants = <String>{ownerKey};
     for (final key in participantKeys) {
@@ -590,9 +591,12 @@ class LocalDataService extends ChangeNotifier {
         if (index == -1) return;
         final conversation = _conversations[index];
         final name = channel.toLowerCase();
-        final channels = conversation.channels.isEmpty ? ['geral'] : conversation.channels;
+        final channels = conversation.channels.isEmpty
+            ? ['geral']
+            : conversation.channels;
         if (!conversation.isCommunity ||
-            !channels.any((item) => item.toLowerCase() == name)) return;
+            !channels.any((item) => item.toLowerCase() == name))
+          return;
 
         final muted = conversation.mutedChannels.toSet();
         if (!muted.remove(name)) muted.add(name);
@@ -606,11 +610,17 @@ class LocalDataService extends ChangeNotifier {
   Future<void> addChannelToConversation(String id, String name) =>
       _editCommunityRoom(id, name, voice: false);
 
-  Future<void> renameChannelInConversation(String id, String oldName, String newName) =>
-      _editCommunityRoom(id, newName, voice: false, existing: oldName);
+  Future<void> renameChannelInConversation(
+    String id,
+    String oldName,
+    String newName,
+  ) => _editCommunityRoom(id, newName, voice: false, existing: oldName);
 
-  Future<void> editCommunityVoiceRoom(String id, String name, {String? roomId}) =>
-      _editCommunityRoom(id, name, voice: true, existing: roomId);
+  Future<void> editCommunityVoiceRoom(
+    String id,
+    String name, {
+    String? roomId,
+  }) => _editCommunityRoom(id, name, voice: true, existing: roomId);
 
   Future<void> _editCommunityRoom(
     String id,
@@ -628,64 +638,87 @@ class LocalDataService extends ChangeNotifier {
       throw ArgumentError('Informe um nome válido para a sala.');
     }
 
-    final textChannels = conversation.channels.isEmpty ? ['geral'] : conversation.channels;
+    final textChannels = conversation.channels.isEmpty
+        ? ['geral']
+        : conversation.channels;
     String? oldName;
     final String roomId;
     if (voice) {
       final rooms = conversation.voiceRooms;
       oldName = rooms.where((room) => room.name == existing).firstOrNull?.label;
-      if (rooms.any((room) => room.name != existing &&
-          room.label.toLowerCase() == name.toLowerCase())) {
+      if (rooms.any(
+        (room) =>
+            room.name != existing &&
+            room.label.toLowerCase() == name.toLowerCase(),
+      )) {
         throw ArgumentError('Já existe uma sala de áudio com esse nome.');
       }
-      roomId = existing ?? 'v-'+const Uuid().v4();
+      roomId = existing ?? 'v-' + const Uuid().v4();
     } else {
-      oldName = textChannels.where((channel) =>
-          channel.toLowerCase() == existing?.toLowerCase()).firstOrNull;
-      if (textChannels.any((channel) => channel != oldName &&
-          channel.toLowerCase() == name)) {
+      oldName = textChannels
+          .where((channel) => channel.toLowerCase() == existing?.toLowerCase())
+          .firstOrNull;
+      if (textChannels.any(
+        (channel) => channel != oldName && channel.toLowerCase() == name,
+      )) {
         throw ArgumentError('Já existe uma sala de texto com esse nome.');
       }
-      final previous = conversation.roomChanges.where((change) =>
-          !change.voice && change.name == oldName?.toLowerCase()).firstOrNull;
-      final proposedId = 't:'+(oldName?.toLowerCase() ?? name);
-      roomId = previous?.id ??
+      final previous = conversation.roomChanges
+          .where(
+            (change) => !change.voice && change.name == oldName?.toLowerCase(),
+          )
+          .firstOrNull;
+      final proposedId = 't:' + (oldName?.toLowerCase() ?? name);
+      roomId =
+          previous?.id ??
           (conversation.roomChanges.any((change) => change.id == proposedId)
-              ? 't:'+const Uuid().v4() : proposedId);
+              ? 't:' + const Uuid().v4()
+              : proposedId);
     }
     if (existing != null && oldName == null) {
       throw StateError('Sala indisponível.');
     }
     if (name == oldName) return;
 
-    final previous = conversation.roomChanges.where((change) => change.id == roomId).firstOrNull;
+    final previous = conversation.roomChanges
+        .where((change) => change.id == roomId)
+        .firstOrNull;
     final aliases = <String>{
       if (!voice && oldName != null) oldName.toLowerCase(),
       if (previous != null) ...previous.aliases,
     }..remove(name);
-    await _saveCommunityRoom(index, CommunityRoomChange(
-      id: roomId,
-      name: name,
-      voice: voice,
-      author: _currentUser.id,
-      revision: (previous?.revision ?? 0) + 1,
-      aliases: aliases.take(100).toList(growable: false),
-    ));
+    await _saveCommunityRoom(
+      index,
+      CommunityRoomChange(
+        id: roomId,
+        name: name,
+        voice: voice,
+        author: _currentUser.id,
+        revision: (previous?.revision ?? 0) + 1,
+        aliases: aliases.take(100).toList(growable: false),
+      ),
+    );
   });
 
-  Future<void> applyCommunityRoomChange(String id, CommunityRoomChange change) =>
-      _tasks.run(() async {
-        final index = _conversations.indexWhere((item) => item.id == id);
-        if (index == -1) return;
-        final conversation = _conversations[index];
-        if (!conversation.isCommunity || !conversation.participantIds.contains(change.author) ||
-            isBlocked(change.author)) return;
-        await _saveCommunityRoom(index, change);
-      });
+  Future<void> applyCommunityRoomChange(
+    String id,
+    CommunityRoomChange change,
+  ) => _tasks.run(() async {
+    final index = _conversations.indexWhere((item) => item.id == id);
+    if (index == -1) return;
+    final conversation = _conversations[index];
+    if (!conversation.isCommunity ||
+        !conversation.participantIds.contains(change.author) ||
+        isBlocked(change.author))
+      return;
+    await _saveCommunityRoom(index, change);
+  });
 
   Future<void> _saveCommunityRoom(int index, CommunityRoomChange change) async {
     final conversation = _conversations[index];
-    final previous = conversation.roomChanges.where((entry) => entry.id == change.id).firstOrNull;
+    final previous = conversation.roomChanges
+        .where((entry) => entry.id == change.id)
+        .firstOrNull;
     if (previous != null && !change.replaces(previous)) return;
     final changes = [
       for (final entry in conversation.roomChanges)
@@ -694,13 +727,23 @@ class LocalDataService extends ChangeNotifier {
     ];
     var updatedConversation = conversation.copyWith(roomChanges: changes);
     if (!change.voice) {
-      final channels = conversation.channels.isEmpty ? ['geral'] : conversation.channels;
-      final oldName = previous?.name ??
-          change.aliases.where((alias) => channels.any(
-            (channel) => channel.toLowerCase() == alias,
-          )).firstOrNull;
-      final oldIndex = channels.indexWhere((channel) => channel.toLowerCase() == oldName);
-      final newIndex = channels.indexWhere((channel) => channel.toLowerCase() == change.name);
+      final channels = conversation.channels.isEmpty
+          ? ['geral']
+          : conversation.channels;
+      final oldName =
+          previous?.name ??
+          change.aliases
+              .where(
+                (alias) =>
+                    channels.any((channel) => channel.toLowerCase() == alias),
+              )
+              .firstOrNull;
+      final oldIndex = channels.indexWhere(
+        (channel) => channel.toLowerCase() == oldName,
+      );
+      final newIndex = channels.indexWhere(
+        (channel) => channel.toLowerCase() == change.name,
+      );
       if (oldIndex >= 0 && newIndex >= 0 && oldIndex != newIndex) return;
       final nextChannels = [...channels];
       if (oldIndex >= 0) {
@@ -731,115 +774,129 @@ class LocalDataService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> removeChannelFromConversation(String conversationId, String channelName) =>
-      _tasks.run(() async {
-        final norm = channelName.trim().toLowerCase();
-        final index = _conversations.indexWhere((c) => c.id == conversationId);
-        if (index == -1) return;
-        final conv = _conversations[index];
-        final currentChannels = conv.channels.isNotEmpty ? [...conv.channels] : ['geral'];
-        if (currentChannels.length <= 1) {
-          throw StateError('A comunidade precisa ter pelo menos um canal.');
-        }
-        currentChannels.removeWhere((c) => c.toLowerCase() == norm);
-        final updated = [..._conversations];
-        updated[index] = conv.copyWith(
-          channels: currentChannels,
-          mutedChannels: conv.mutedChannels.where((item) => item != norm).toList(),
-        );
-        await _persist(updated);
-        _setConversations(updated);
-        notifyListeners();
-      });
+  Future<void> removeChannelFromConversation(
+    String conversationId,
+    String channelName,
+  ) => _tasks.run(() async {
+    final norm = channelName.trim().toLowerCase();
+    final index = _conversations.indexWhere((c) => c.id == conversationId);
+    if (index == -1) return;
+    final conv = _conversations[index];
+    final currentChannels = conv.channels.isNotEmpty
+        ? [...conv.channels]
+        : ['geral'];
+    if (currentChannels.length <= 1) {
+      throw StateError('A comunidade precisa ter pelo menos um canal.');
+    }
+    currentChannels.removeWhere((c) => c.toLowerCase() == norm);
+    final updated = [..._conversations];
+    updated[index] = conv.copyWith(
+      channels: currentChannels,
+      mutedChannels: conv.mutedChannels.where((item) => item != norm).toList(),
+    );
+    await _persist(updated);
+    _setConversations(updated);
+    notifyListeners();
+  });
 
-  Future<void> addMemberToCommunity(String conversationId, String participantKey) =>
-      _tasks.run(() async {
-        final norm = IdentityProtocol.normalize(participantKey);
-        final index = _conversations.indexWhere((c) => c.id == conversationId);
-        if (index == -1) return;
-        final conv = _conversations[index];
-        final current = [...conv.participantIds];
-        if (!current.contains(norm)) {
-          current.add(norm);
-        }
-        final updated = [..._conversations];
-        updated[index] = conv.copyWith(participantIds: current);
-        await _persist(updated);
-        _setConversations(updated);
-        notifyListeners();
-      });
+  Future<void> addMemberToCommunity(
+    String conversationId,
+    String participantKey,
+  ) => _tasks.run(() async {
+    final norm = IdentityProtocol.normalize(participantKey);
+    final index = _conversations.indexWhere((c) => c.id == conversationId);
+    if (index == -1) return;
+    final conv = _conversations[index];
+    final current = [...conv.participantIds];
+    if (!current.contains(norm)) {
+      current.add(norm);
+    }
+    final updated = [..._conversations];
+    updated[index] = conv.copyWith(participantIds: current);
+    await _persist(updated);
+    _setConversations(updated);
+    notifyListeners();
+  });
 
-  Future<void> removeMemberFromCommunity(String conversationId, String participantKey) =>
-      _tasks.run(() async {
-        final norm = IdentityProtocol.normalize(participantKey);
-        final index = _conversations.indexWhere((c) => c.id == conversationId);
-        if (index == -1) return;
-        final conv = _conversations[index];
-        final current = [...conv.participantIds];
-        current.remove(norm);
-        final currentAdmins = [...conv.adminIds];
-        currentAdmins.remove(norm);
-        final updated = [..._conversations];
-        updated[index] = conv.copyWith(
-          participantIds: current,
-          adminIds: currentAdmins,
-        );
-        await _persist(updated);
-        _setConversations(updated);
-        notifyListeners();
-      });
+  Future<void> removeMemberFromCommunity(
+    String conversationId,
+    String participantKey,
+  ) => _tasks.run(() async {
+    final norm = IdentityProtocol.normalize(participantKey);
+    final index = _conversations.indexWhere((c) => c.id == conversationId);
+    if (index == -1) return;
+    final conv = _conversations[index];
+    final current = [...conv.participantIds];
+    current.remove(norm);
+    final currentAdmins = [...conv.adminIds];
+    currentAdmins.remove(norm);
+    final updated = [..._conversations];
+    updated[index] = conv.copyWith(
+      participantIds: current,
+      adminIds: currentAdmins,
+    );
+    await _persist(updated);
+    _setConversations(updated);
+    notifyListeners();
+  });
 
-  Future<void> toggleCommunityAdmin(String conversationId, String participantKey) =>
-      _tasks.run(() async {
-        final norm = IdentityProtocol.normalize(participantKey);
-        final index = _conversations.indexWhere((c) => c.id == conversationId);
-        if (index == -1) return;
-        final conv = _conversations[index];
-        final currentAdmins = [...conv.adminIds];
-        if (currentAdmins.contains(norm)) {
-          currentAdmins.remove(norm);
-        } else {
-          currentAdmins.add(norm);
-        }
-        final updated = [..._conversations];
-        updated[index] = conv.copyWith(adminIds: currentAdmins);
-        await _persist(updated);
-        _setConversations(updated);
-        notifyListeners();
-      });
+  Future<void> toggleCommunityAdmin(
+    String conversationId,
+    String participantKey,
+  ) => _tasks.run(() async {
+    final norm = IdentityProtocol.normalize(participantKey);
+    final index = _conversations.indexWhere((c) => c.id == conversationId);
+    if (index == -1) return;
+    final conv = _conversations[index];
+    final currentAdmins = [...conv.adminIds];
+    if (currentAdmins.contains(norm)) {
+      currentAdmins.remove(norm);
+    } else {
+      currentAdmins.add(norm);
+    }
+    final updated = [..._conversations];
+    updated[index] = conv.copyWith(adminIds: currentAdmins);
+    await _persist(updated);
+    _setConversations(updated);
+    notifyListeners();
+  });
 
-  Future<void> clearCommunityMessages(String conversationId, {String? channel}) =>
-      _tasks.run(() async {
-        final index = _conversations.indexWhere((c) => c.id == conversationId);
-        if (index == -1) return;
-        final conv = _conversations[index];
-        final normalizedChannel = channel?.toLowerCase();
-        final updatedMessages = conv.messages
-            .where((message) => message.historyDeleted ||
-                (normalizedChannel != null &&
-                    message.channel?.toLowerCase() != normalizedChannel))
-            .toList();
-        final updated = [..._conversations];
-        updated[index] = conv.copyWith(
-          messages: updatedMessages,
-          unreadCount: 0,
-        );
-        await _persist(updated);
-        _setConversations(updated);
-        notifyListeners();
-      });
+  Future<void> clearCommunityMessages(
+    String conversationId, {
+    String? channel,
+  }) => _tasks.run(() async {
+    final index = _conversations.indexWhere((c) => c.id == conversationId);
+    if (index == -1) return;
+    final conv = _conversations[index];
+    final normalizedChannel = channel?.toLowerCase();
+    final updatedMessages = conv.messages
+        .where(
+          (message) =>
+              message.historyDeleted ||
+              (normalizedChannel != null &&
+                  message.channel?.toLowerCase() != normalizedChannel),
+        )
+        .toList();
+    final updated = [..._conversations];
+    updated[index] = conv.copyWith(messages: updatedMessages, unreadCount: 0);
+    await _persist(updated);
+    _setConversations(updated);
+    notifyListeners();
+  });
 
-  Future<void> updateConversationDescription(String conversationId, String description) =>
-      _tasks.run(() async {
-        final index = _conversations.indexWhere((c) => c.id == conversationId);
-        if (index == -1) return;
-        final conv = _conversations[index];
-        final updated = [..._conversations];
-        updated[index] = conv.copyWith(description: description.trim());
-        await _persist(updated);
-        _setConversations(updated);
-        notifyListeners();
-      });
+  Future<void> updateConversationDescription(
+    String conversationId,
+    String description,
+  ) => _tasks.run(() async {
+    final index = _conversations.indexWhere((c) => c.id == conversationId);
+    if (index == -1) return;
+    final conv = _conversations[index];
+    final updated = [..._conversations];
+    updated[index] = conv.copyWith(description: description.trim());
+    await _persist(updated);
+    _setConversations(updated);
+    notifyListeners();
+  });
 
   Future<void> setPrivateContactNotes(String conversationId, String notes) =>
       _tasks.run(() async {
@@ -910,7 +967,9 @@ class LocalDataService extends ChangeNotifier {
     final cIndex = _conversations.indexWhere((c) => c.id == conversationId);
     if (cIndex == -1) return;
     final conv = _conversations[cIndex];
-    final mIndex = conv.messages.indexWhere((m) => m.checklistId == checklistId);
+    final mIndex = conv.messages.indexWhere(
+      (m) => m.checklistId == checklistId,
+    );
     if (mIndex == -1) return;
 
     final msg = conv.messages[mIndex];
@@ -941,7 +1000,9 @@ class LocalDataService extends ChangeNotifier {
         final cIndex = _conversations.indexWhere((c) => c.id == conversationId);
         if (cIndex == -1) return;
         final conv = _conversations[cIndex];
-        final mIndex = conv.messages.indexWhere((m) => m.messageId == messageId);
+        final mIndex = conv.messages.indexWhere(
+          (m) => m.messageId == messageId,
+        );
         if (mIndex == -1) return;
 
         final msg = conv.messages[mIndex];
@@ -974,7 +1035,9 @@ class LocalDataService extends ChangeNotifier {
         final cIndex = _conversations.indexWhere((c) => c.id == conversationId);
         if (cIndex == -1) return;
         final conv = _conversations[cIndex];
-        final mIndex = conv.messages.indexWhere((m) => m.messageId == messageId);
+        final mIndex = conv.messages.indexWhere(
+          (m) => m.messageId == messageId,
+        );
         if (mIndex == -1) return;
 
         final msg = conv.messages[mIndex];
@@ -1005,7 +1068,9 @@ class LocalDataService extends ChangeNotifier {
         final cIndex = _conversations.indexWhere((c) => c.id == conversationId);
         if (cIndex == -1) return;
         final conv = _conversations[cIndex];
-        final mIndex = conv.messages.indexWhere((m) => m.messageId == messageId);
+        final mIndex = conv.messages.indexWhere(
+          (m) => m.messageId == messageId,
+        );
         if (mIndex == -1) return;
 
         final msg = conv.messages[mIndex];
@@ -1080,7 +1145,9 @@ class LocalDataService extends ChangeNotifier {
 
       buffer.writeln('[$timeStr] $sender:');
       if (m.replySnippet != null) {
-        buffer.writeln('  > Respondendo a ${m.replySender ?? 'mensagem'}: "${m.replySnippet}"');
+        buffer.writeln(
+          '  > Respondendo a ${m.replySender ?? 'mensagem'}: "${m.replySnippet}"',
+        );
       }
       buffer.writeln('  ${m.textMsg}');
       if (m.reactions.isNotEmpty) {
@@ -1117,25 +1184,12 @@ class LocalDataService extends ChangeNotifier {
     notifyListeners();
   });
 
-  static String _serializeConversationsPayload(Map<String, dynamic> payload) {
-    return jsonEncode(payload);
-  }
-
   Future<void> _persist(List<Conversation> conversations) async {
     if (_owner == null) throw StateError('Identidade não inicializada.');
-    final payload = {
-      'v': 2,
-      'owner': _owner,
-      'contacts': Map<String, String>.from(_contactNames),
-      'conversations': conversations.map((c) => c.toMap()).toList(),
-    };
-    final serialized = (conversations.length > 5 ||
-            conversations.any((c) => c.messages.length > 20))
-        ? await compute(_serializeConversationsPayload, payload)
-        : jsonEncode(payload);
-    await _write(
-      key: _key,
-      value: serialized,
+    await _conversationStore.persist(
+      ownerId: _owner!,
+      contacts: _contactNames,
+      conversations: conversations,
     );
   }
 }

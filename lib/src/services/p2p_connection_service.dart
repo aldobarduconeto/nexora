@@ -4,11 +4,11 @@ import 'dart:convert';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
-import 'package:nexora/src/services/identity_protocol.dart';
 import 'package:nexora/src/services/local_data_service.dart';
 import 'package:nexora/src/services/message_service.dart';
 import 'package:nexora/src/services/p2p_media_session.dart';
 import 'package:nexora/src/services/p2p_network_configuration.dart';
+import 'package:nexora/src/services/p2p_signaling_codec.dart';
 import 'package:nexora/src/utils/serial_task_queue.dart';
 import 'package:uuid/uuid.dart';
 
@@ -225,15 +225,17 @@ class P2PConnectionService extends ChangeNotifier {
     preset: preset,
   );
 
-  Future<void> startVoiceRoomCall(String room) => _voiceOperations.run(() async {
-    if (!isConnected || selectedVoiceRoom?.call() != room || isInCall) return;
-    await _media.startCall(
-      _requireActiveConnection(),
-      video: false,
-      room: room,
-      initiallyMuted: voiceRoomMuted?.call() ?? true,
-    );
-  });
+  Future<void> startVoiceRoomCall(String room) => _voiceOperations.run(
+    () async {
+      if (!isConnected || selectedVoiceRoom?.call() != room || isInCall) return;
+      await _media.startCall(
+        _requireActiveConnection(),
+        video: false,
+        room: room,
+        initiallyMuted: voiceRoomMuted?.call() ?? true,
+      );
+    },
+  );
 
   Future<void> endVoiceRoomCall() => _voiceOperations.run(() async {
     if (voiceRoom != null) await endCall();
@@ -248,13 +250,12 @@ class P2PConnectionService extends ChangeNotifier {
     bool withAudio = true,
     bool? withVideo,
     VideoStreamPreset? preset,
-  }) =>
-      _media.acceptCall(
-        _requireActiveConnection(),
-        withAudio: withAudio,
-        withVideo: withVideo,
-        preset: preset,
-      );
+  }) => _media.acceptCall(
+    _requireActiveConnection(),
+    withAudio: withAudio,
+    withVideo: withVideo,
+    preset: preset,
+  );
 
   Future<void> setVideoQuality(VideoStreamPreset preset) =>
       _media.setVideoQuality(preset, _requireActiveConnection());
@@ -287,22 +288,27 @@ class P2PConnectionService extends ChangeNotifier {
     final pc = _peerConnection;
     if (pc == null) return;
     try {
-      final data =
-          jsonDecode(content.substring(_callPrefix.length))
-              as Map<String, dynamic>;
+      final data = jsonDecode(
+        content.substring(_callPrefix.length),
+      ) as Map<String, dynamic>;
       if (data['type'] == 'voice_room_offer') {
         await _voiceOperations.run(() async {
           final room = data['room'];
-          if (room is! String || selectedVoiceRoom?.call() != room ||
+          if (room is! String ||
+              selectedVoiceRoom?.call() != room ||
               remotePublicKey.compareTo(localUserId) >= 0 ||
-              data['video'] == true || data['screenSharing'] == true ||
-              data['videoEnabled'] == true || _peerConnection != pc ||
+              data['video'] == true ||
+              data['screenSharing'] == true ||
+              data['videoEnabled'] == true ||
+              _peerConnection != pc ||
               LocalDataService.instance.isBlocked(remotePublicKey)) {
             return;
           }
           final wasIdle = callState == P2PCallState.idle;
           await _media.handleSignal(pc, data);
-          if (wasIdle && callState == P2PCallState.incoming && voiceRoom == room) {
+          if (wasIdle &&
+              callState == P2PCallState.incoming &&
+              voiceRoom == room) {
             await _media.acceptCall(
               pc,
               withVideo: false,
@@ -316,8 +322,11 @@ class P2PConnectionService extends ChangeNotifier {
         await _sendCallSignal({'type': 'busy', 'callId': data['callId']});
         return;
       }
-      if (voiceRoom != null && (data['videoEnabled'] == true ||
-          data['screenSharing'] == true || data['video'] == true)) return;
+      if (voiceRoom != null &&
+          (data['videoEnabled'] == true ||
+              data['screenSharing'] == true ||
+              data['video'] == true))
+        return;
       await _media.handleSignal(pc, data);
     } catch (_) {}
   }
@@ -428,65 +437,27 @@ class P2PConnectionService extends ChangeNotifier {
       bool supportsSharedHistory,
     })
   >
-  _decodeDescription(
-    String signalingData, {
-    required String expectedType,
-  }) async {
-    final decoded = await IdentityProtocol.verify(
-      signalingData,
-      remotePublicKey,
-    );
-    final expires = DateTime.parse(decoded['expires'] as String);
-    final session = decoded['session'] as String;
-    if (decoded['v'] != 2 ||
-        decoded['type'] != expectedType ||
-        decoded['recipient'] != localUserId ||
-        session.length != 36 ||
-        expires.isBefore(DateTime.now()) ||
-        expires.isAfter(DateTime.now().add(const Duration(minutes: 11))) ||
-        decoded['sdp'] is! String ||
-        (decoded['sdp'] as String).isEmpty) {
-      throw const FormatException(
-        'Convite inválido, expirado ou destinado a outra pessoa.',
+  _decodeDescription(String signalingData, {required String expectedType}) =>
+      P2PSignalingCodec.decode(
+        signalingData: signalingData,
+        expectedType: expectedType,
+        localUserId: localUserId,
+        remotePublicKey: remotePublicKey,
+        sessionId: _sessionId,
+        offerDigest: _offerDigest,
       );
-    }
-    if (expectedType == 'answer' &&
-        (session != _sessionId || decoded['offerDigest'] != _offerDigest)) {
-      throw const FormatException('A resposta não pertence a este convite.');
-    }
-    final keyBytes = base64Decode(decoded['publicKey'] as String);
-    if (keyBytes.length != 32 || keyBytes.every((b) => b == 0)) {
-      throw const FormatException('Chave de sessão inválida.');
-    }
-    return (
-      description: RTCSessionDescription(
-        decoded['sdp'] as String,
-        expectedType,
-      ),
-      publicKey: SimplePublicKey(keyBytes, type: KeyPairType.x25519),
-      session: session,
-      supportsSharedHistory: decoded['sharedHistory'] == 1,
-    );
-  }
 
-  Future<String> _encodeDescription(RTCSessionDescription description) async {
-    final key = await _ephemeralKeyPair!.extractPublicKey();
-    return IdentityProtocol.sign({
-      'v': 2,
-      'sharedHistory': 1,
-      'type': description.type,
-      'sdp': networkConfiguration.signalingSdp(description.sdp!),
-      'publicKey': base64Encode(key.bytes),
-      'identity': localUserId,
-      'recipient': remotePublicKey,
-      'session': _sessionId,
-      'expires': DateTime.now()
-          .toUtc()
-          .add(const Duration(minutes: 10))
-          .toIso8601String(),
-      if (description.type == 'answer') 'offerDigest': _offerDigest,
-    }, LocalDataService.instance.identityKeyPair);
-  }
+  Future<String> _encodeDescription(RTCSessionDescription description) =>
+      P2PSignalingCodec.encode(
+        description: description,
+        ephemeralKeyPair: _ephemeralKeyPair!,
+        identityKeyPair: LocalDataService.instance.identityKeyPair,
+        localUserId: localUserId,
+        remotePublicKey: remotePublicKey,
+        sessionId: _sessionId!,
+        offerDigest: _offerDigest,
+        transformSdp: networkConfiguration.signalingSdp,
+      );
 
   Future<void> _deriveMessageKey(SimplePublicKey remotePublicKey) async {
     final keyPair = _ephemeralKeyPair;
@@ -546,9 +517,9 @@ class P2PConnectionService extends ChangeNotifier {
 
   Future<void> _receiveProfile(String content) async {
     try {
-      final profile =
-          jsonDecode(content.substring(_profilePrefix.length))
-              as Map<String, dynamic>;
+      final profile = jsonDecode(
+        content.substring(_profilePrefix.length),
+      ) as Map<String, dynamic>;
       if (profile['nickname'] is String) {
         await LocalDataService.instance.updateContactName(
           remotePublicKey,

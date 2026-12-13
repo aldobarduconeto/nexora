@@ -99,13 +99,8 @@ class _HomePageState extends State<HomePage> {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(18),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.primary.withValues(alpha: 0.2),
-                        blurRadius: 16,
-                      ),
-                    ],
+                    borderRadius: BorderRadius.circular(AppRadius.lg),
+                    border: Border.all(color: colors.outlineVariant),
                   ),
                   child: CustomPaint(
                     size: const Size(195, 195),
@@ -662,74 +657,14 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Widget _buildFilterChip(String id, String label, IconData icon, int count) {
-    final colors = Theme.of(context).colorScheme;
-    final selected = _chatFilter == id;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Material(
-      color: selected
-          ? (isDark ? colors.primary.withValues(alpha: 0.18) : colors.primary.withValues(alpha: 0.12))
-          : (isDark ? colors.surface.withValues(alpha: 0.6) : colors.surfaceContainerHighest.withValues(alpha: 0.45)),
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+  Widget _buildFilterChip(String id, String label, IconData icon, int count) =>
+      FilterPill(
+        label: label,
+        icon: icon,
+        count: count,
+        selected: _chatFilter == id,
         onTap: () => setState(() => _chatFilter = id),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7.5),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected
-                  ? colors.primary.withValues(alpha: 0.4)
-                  : colors.outlineVariant.withValues(alpha: isDark ? 0.3 : 0.5),
-              width: 1,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 15,
-                color: selected ? colors.primary : colors.onSurfaceVariant.withValues(alpha: 0.8),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? colors.primary : colors.onSurface.withValues(alpha: 0.9),
-                  letterSpacing: -0.1,
-                ),
-              ),
-              if (count > 0) ...[
-                const SizedBox(width: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? colors.primary.withValues(alpha: 0.2)
-                        : colors.onSurface.withValues(alpha: 0.08),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    '$count',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? colors.primary : colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+      );
 
   Widget _categoryChip(String? id, String label) => Padding(
     padding: const EdgeInsets.only(right: 8),
@@ -741,6 +676,16 @@ class _HomePageState extends State<HomePage> {
     ),
   );
 
+  Future<void> _openVault() async {
+    final vault = await _service.getOrCreateSavedMessages();
+    if (mounted) _open(vault);
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _query = '');
+  }
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => _buildConversations(
@@ -749,9 +694,132 @@ class _HomePageState extends State<HomePage> {
     ),
   );
 
+  Widget _buildIdentityStrip(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final user = _service.currentUser;
+    return FrostedCard(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      child: Row(
+        children: [
+          CryptoAvatar(
+            seedKey: user.publicKey,
+            title: user.nickname.isEmpty ? 'N' : user.nickname,
+            size: 36,
+            isOnline: true,
+          ),
+          const SizedBox(width: AppSpace.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        user.nickname.isEmpty
+                            ? 'Sua identidade'
+                            : user.nickname,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpace.sm),
+                    const StatusPill(
+                      label: 'E2EE',
+                      icon: Icons.lock_rounded,
+                      color: AppTheme.success,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpace.xxs),
+                Text(
+                  AppTheme.formatKeyPreview(user.publicKey),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontFamily: 'monospace',
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Copiar código',
+            onPressed: _copyMyKey,
+            icon: const Icon(Icons.copy_rounded, size: 18),
+          ),
+          IconButton(
+            tooltip: 'QR Code',
+            onPressed: _showMyIdentityQrDialog,
+            icon: const Icon(Icons.qr_code_2_rounded, size: 20),
+          ),
+          IconButton(
+            tooltip: 'Cofre (mensagens salvas)',
+            onPressed: _openVault,
+            icon: const Icon(Icons.bookmark_outline_rounded, size: 20),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    final IconData icon;
+    final String title;
+    final String message;
+    final List<Widget> actions;
+    if (_query.isNotEmpty) {
+      icon = Icons.search_off_rounded;
+      title = 'Nenhum resultado encontrado';
+      message = 'Verifique se digitou o nome corretamente ou limpe a busca.';
+      actions = [
+        OutlinedButton(onPressed: _clearSearch, child: const Text('Limpar busca')),
+      ];
+    } else if (_categoryFilter != null) {
+      icon = Icons.filter_alt_off_outlined;
+      title = 'Nenhuma conversa neste filtro';
+      message = 'Selecione outra categoria ou limpe os filtros.';
+      actions = [
+        OutlinedButton(
+          onPressed: () => setState(() => _categoryFilter = null),
+          child: const Text('Mostrar todas as categorias'),
+        ),
+      ];
+    } else if (_chatFilter == 'groups') {
+      icon = Icons.groups_outlined;
+      title = 'Nenhum grupo ativo';
+      message = 'Crie um grupo ou entre com um convite criptografado.';
+      actions = [
+        FilledButton.icon(
+          onPressed: _createGroup,
+          icon: const Icon(Icons.add_rounded, size: 17),
+          label: const Text('Criar grupo'),
+        ),
+        OutlinedButton(onPressed: _joinGroup, child: const Text('Usar convite')),
+      ];
+    } else {
+      icon = Icons.forum_outlined;
+      title = 'Nenhuma conversa ainda';
+      message =
+          'Adicione um contato com o código P2P dele para iniciar um chat privado.';
+      actions = [
+        FilledButton.icon(
+          onPressed: _create,
+          icon: const Icon(Icons.add_rounded, size: 17),
+          label: const Text('Nova conversa'),
+        ),
+        OutlinedButton(onPressed: _joinGroup, child: const Text('Entrar em grupo')),
+      ];
+    }
+    return EmptyState(
+      icon: icon,
+      title: title,
+      message: message,
+      actions: actions,
+    );
+  }
+
   Widget _buildConversations(BuildContext context, double gutter) {
-    final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final user = _service.currentUser;
     final nonCommunity = _service.conversations.where((c) => !c.isCommunity).toList();
     final totalCount = nonCommunity.length;
@@ -797,311 +865,127 @@ class _HomePageState extends State<HomePage> {
       child: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(gutter, 20, gutter, 0),
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.xl, gutter, 0),
             sliver: SliverList.list(
               children: [
                 PageHeading(
                   title: 'Conversas',
-                  description: 'Mensagens P2P criptografadas ponta a ponta, voz, vídeo 4K e ferramentas colaborativas.',
+                  description: 'Mensagens P2P com criptografia de ponta a ponta.',
                   actions: [
                     FilledButton.icon(
                       onPressed: _create,
-                      icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                      icon: const Icon(Icons.add_rounded, size: 18),
                       label: const Text('Nova conversa'),
                     ),
                     OutlinedButton.icon(
                       onPressed: _createGroup,
-                      icon: const Icon(Icons.group_add_rounded, size: 18),
-                      label: const Text('Criar grupo'),
+                      icon: const Icon(Icons.group_add_outlined, size: 18),
+                      label: const Text('Grupo'),
                     ),
                     PopupMenuButton<VoidCallback>(
-                      tooltip: 'Mais ações de conversa',
+                      tooltip: 'Mais ações',
                       onSelected: (action) => action(),
                       itemBuilder: (context) => [
                         PopupMenuItem(
                           value: _joinGroup,
-                          child: const Row(
-                            children: [
-                              Icon(Icons.login_rounded, size: 18),
-                              SizedBox(width: 10),
-                              Text('Entrar em grupo com convite'),
-                            ],
+                          child: const ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.login_rounded, size: 18),
+                            title: Text('Entrar em grupo com convite'),
                           ),
                         ),
                         PopupMenuItem(
-                          value: () async {
-                            final vault = await _service.getOrCreateSavedMessages();
-                            if (mounted) _open(vault);
-                          },
-                          child: const Row(
-                            children: [
-                              Icon(Icons.bookmark_outline_rounded, size: 18),
-                              SizedBox(width: 10),
-                              Text('Mensagens salvas (Cofre)'),
-                            ],
+                          value: _openVault,
+                          child: const ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.bookmark_outline_rounded, size: 18),
+                            title: Text('Mensagens salvas (Cofre)'),
                           ),
                         ),
                         if (user.publicKey.isNotEmpty) ...[
+                          const PopupMenuDivider(),
                           PopupMenuItem(
                             value: _showMyIdentityQrDialog,
-                            child: const Row(
-                              children: [
-                                Icon(Icons.qr_code_2_rounded, size: 18),
-                                SizedBox(width: 10),
-                                Text('Meu QR Code de contato'),
-                              ],
+                            child: const ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(Icons.qr_code_2_rounded, size: 18),
+                              title: Text('Meu QR Code de contato'),
                             ),
                           ),
                           PopupMenuItem(
                             value: _copyMyKey,
-                            child: const Row(
-                              children: [
-                                Icon(Icons.copy_rounded, size: 18),
-                                SizedBox(width: 10),
-                                Text('Copiar meu código P2P'),
-                              ],
+                            child: const ListTile(
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(Icons.copy_rounded, size: 18),
+                              title: Text('Copiar meu código P2P'),
                             ),
                           ),
                         ],
                       ],
-                      icon: Container(
-                        padding: const EdgeInsets.all(8.5),
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest.withValues(alpha: 0.4),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: colors.outlineVariant.withValues(alpha: isDark ? 0.4 : 0.65),
-                          ),
-                        ),
-                        child: Icon(Icons.more_horiz_rounded, size: 18, color: colors.onSurface),
+                      child: const SizedBox.square(
+                        dimension: 40,
+                        child: Icon(Icons.more_horiz_rounded, size: 20),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
-
-                // Card Hero de Identidade Criptográfica & Atalhos Rápidos
+                const SizedBox(height: AppSpace.xl - 4),
                 if (user.publicKey.isNotEmpty) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          colors.primary.withValues(alpha: isDark ? 0.14 : 0.09),
-                          colors.surface,
-                        ],
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: colors.primary.withValues(alpha: isDark ? 0.32 : 0.25),
-                      ),
-                    ),
-                    child: Wrap(
-                      spacing: 12,
-                      runSpacing: 10,
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CryptoAvatar(
-                              seedKey: user.publicKey,
-                              title: user.nickname.isEmpty ? 'N' : user.nickname,
-                              size: 40,
-                              isOnline: true,
-                            ),
-                            const SizedBox(width: 12),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      user.nickname.isEmpty
-                                          ? 'Sua Identidade Ed25519'
-                                          : user.nickname,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 13.8,
-                                        letterSpacing: -0.2,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 7),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6.5,
-                                        vertical: 1.5,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colors.primary.withValues(alpha: 0.16),
-                                        borderRadius: BorderRadius.circular(999),
-                                      ),
-                                      child: Text(
-                                        'E2EE LOCAL',
-                                        style: TextStyle(
-                                          fontSize: 9,
-                                          fontWeight: FontWeight.w800,
-                                          color: colors.primary,
-                                          letterSpacing: 0.4,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Chave: ${AppTheme.formatKeyPreview(user.publicKey)}',
-                                  style: TextStyle(
-                                    fontFamily: 'monospace',
-                                    fontSize: 11.5,
-                                    color: colors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            FilledButton.tonalIcon(
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(36, 36),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                              ),
-                              onPressed: _copyMyKey,
-                              icon: const Icon(Icons.copy_rounded, size: 15),
-                              label: const Text(
-                                'Copiar Chave',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(36, 36),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                              ),
-                              onPressed: _showMyIdentityQrDialog,
-                              icon: const Icon(Icons.qr_code_2_rounded, size: 16),
-                              label: const Text(
-                                'QR Code',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                            OutlinedButton.icon(
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size(36, 36),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                              ),
-                              onPressed: () async {
-                                final vault = await _service.getOrCreateSavedMessages();
-                                if (mounted) _open(vault);
-                              },
-                              icon: const Icon(Icons.bookmark_outline_rounded, size: 16),
-                              label: const Text(
-                                'Cofre',
-                                style: TextStyle(fontSize: 12),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
+                  _buildIdentityStrip(context),
+                  const SizedBox(height: AppSpace.md),
                 ],
                 TextField(
                   controller: _searchController,
                   decoration: InputDecoration(
-                            hintText: 'Buscar conversas',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    hintText: 'Buscar conversas',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
                     suffixIcon: _query.isNotEmpty
                         ? IconButton(
-                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            icon: const Icon(Icons.close_rounded, size: 17),
                             tooltip: 'Limpar busca',
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() => _query = '');
-                            },
+                            onPressed: _clearSearch,
                           )
                         : null,
-                    filled: true,
-                    fillColor: isDark
-                        ? colors.surface.withValues(alpha: 0.6)
-                        : colors.surfaceContainerHighest.withValues(alpha: 0.4),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(
-                        color: colors.outlineVariant.withValues(alpha: isDark ? 0.35 : 0.5),
-                      ),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(
-                        color: colors.outlineVariant.withValues(alpha: isDark ? 0.35 : 0.5),
-                      ),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(
-                        color: colors.primary,
-                        width: 1.5,
-                      ),
-                    ),
                   ),
                   onChanged: (value) =>
                       setState(() => _query = value.trim().toLowerCase()),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpace.md),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      _buildFilterChip('all', 'Todas', Icons.forum_rounded, totalCount),
-                      const SizedBox(width: 8),
+                      _buildFilterChip('all', 'Todas', Icons.inbox_outlined, totalCount),
+                      const SizedBox(width: AppSpace.xs),
                       _buildFilterChip(
                         'direct',
                         'Contatos',
-                        Icons.person_rounded,
+                        Icons.person_outline_rounded,
                         directCount,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: AppSpace.xs),
                       _buildFilterChip(
                         'groups',
                         'Grupos',
-                        Icons.groups_rounded,
+                        Icons.groups_outlined,
                         groupsCount,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: AppSpace.xs),
                       _buildFilterChip(
                         'pinned',
-                        'Fixadas & Novas',
-                        Icons.push_pin_rounded,
+                        'Fixadas e novas',
+                        Icons.push_pin_outlined,
                         pinnedCount,
                       ),
                     ],
                   ),
                 ),
                 if (categoryKeys.isNotEmpty) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: AppSpace.sm),
                   CategoryChipStrip(
                     children: [
                       _categoryChip(null, 'Todas as categorias'),
@@ -1111,7 +995,7 @@ class _HomePageState extends State<HomePage> {
                     ],
                   ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: AppSpace.md),
               ],
             ),
           ),
@@ -1120,110 +1004,7 @@ class _HomePageState extends State<HomePage> {
               hasScrollBody: false,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    child: FrostedCard(
-                      padding: const EdgeInsets.all(28),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 60,
-                            height: 60,
-                            decoration: BoxDecoration(
-                              color: colors.primary.withValues(alpha: .12),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: colors.primary.withValues(alpha: .25),
-                              ),
-                            ),
-                            child: Icon(
-                              _query.isNotEmpty
-                                  ? Icons.search_off_rounded
-                                  : (_chatFilter == 'groups'
-                                      ? Icons.groups_outlined
-                                      : Icons.forum_outlined),
-                              size: 28,
-                              color: colors.primary,
-                            ),
-                          ),
-                          const SizedBox(height: 18),
-                          Text(
-                            _categoryFilter != null
-                                ? 'Nenhuma conversa neste filtro'
-                                : _query.isEmpty
-                                ? (_chatFilter == 'groups'
-                                    ? 'Nenhum grupo ativo'
-                                    : 'Nenhuma conversa ainda')
-                                : 'Nenhum resultado encontrado',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.3,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _categoryFilter != null
-                                ? 'Selecione outra categoria ou limpe os filtros.'
-                                : _query.isEmpty
-                                ? (_chatFilter == 'groups'
-                                    ? 'Crie um grupo ou entre com um convite criptografado.'
-                                    : 'Adicione um contato com o código P2P dele para iniciar um chat privado.')
-                                : 'Verifique se digitou o nome corretamente ou limpe o campo de busca.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: colors.onSurfaceVariant.withValues(alpha: 0.85),
-                              height: 1.4,
-                            ),
-                          ),
-                          const SizedBox(height: 22),
-                          if (_query.isNotEmpty)
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                _searchController.clear();
-                                setState(() => _query = '');
-                              },
-                              icon: const Icon(Icons.clear_rounded, size: 16),
-                              label: const Text('Limpar busca'),
-                            )
-                          else if (_categoryFilter != null)
-                            OutlinedButton(
-                              onPressed: () => setState(() => _categoryFilter = null),
-                              child: const Text('Mostrar todas as categorias'),
-                            )
-                          else if (_chatFilter == 'groups')
-                            FilledButton.icon(
-                              onPressed: _createGroup,
-                              icon: const Icon(Icons.add_rounded, size: 17),
-                              label: const Text('Criar novo grupo'),
-                            )
-                          else
-                            Wrap(
-                              alignment: WrapAlignment.center,
-                              spacing: 10,
-                              runSpacing: 8,
-                              children: [
-                                FilledButton.icon(
-                                  onPressed: _create,
-                                  icon: const Icon(Icons.person_add_rounded, size: 17),
-                                  label: const Text('Iniciar conversa'),
-                                ),
-                                OutlinedButton.icon(
-                                  onPressed: _joinGroup,
-                                  icon: const Icon(Icons.login_rounded, size: 16),
-                                  label: const Text('Entrar em grupo'),
-                                ),
-                              ],
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+                child: Center(child: _buildEmptyState()),
               ),
             )
           else
@@ -1244,7 +1025,7 @@ class _HomePageState extends State<HomePage> {
                       _settings.settings.layoutDensity == 'compact';
                   return Padding(
                     key: ValueKey('conv_${conversations[index].id}'),
-                    padding: EdgeInsets.only(bottom: isCompact ? 6 : 9),
+                    padding: EdgeInsets.only(bottom: isCompact ? 1 : 2),
                     child: ConversationTile(
                       conversation: conversations[index],
                       displayName: _service.conversationName(

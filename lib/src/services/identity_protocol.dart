@@ -1,11 +1,9 @@
 import 'dart:convert';
-
 import 'package:cryptography/cryptography.dart';
 
 /// Public identities are Ed25519 keys, not routing addresses.
 abstract final class IdentityProtocol {
   static final Ed25519 _ed25519 = Ed25519();
-
   static String normalize(String value) {
     final raw = value.trim();
     if (raw.length != 44) {
@@ -13,7 +11,7 @@ abstract final class IdentityProtocol {
     }
     final bytes = base64Decode(raw);
     if (bytes.length != 32 || bytes.every((b) => b == 0)) {
-      throw const FormatException(
+      throw const FormatsssException(
         'Informe uma chave pública Ed25519 Base64 de 32 bytes.',
       );
     }

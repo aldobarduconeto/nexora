@@ -115,10 +115,11 @@ class _ConversationTileState extends State<ConversationTile> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final conversation = widget.conversation;
     final title = widget.displayName;
-    final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
     final lastTime = conversation.messages.isNotEmpty
         ? conversation.messages.last.sentAt
         : conversation.updatedAt;
@@ -129,185 +130,109 @@ class _ConversationTileState extends State<ConversationTile> {
     );
 
     final hasUnread = conversation.unreadCount > 0;
-
-    final cardBg = isDark
-        ? (conversation.isPinned
-            ? colors.surfaceContainerHighest.withValues(alpha: _hovered ? 0.62 : 0.48)
-            : colors.surface.withValues(alpha: _hovered ? 0.96 : 0.82))
+    final radius = BorderRadius.circular(AppRadius.lg - 2);
+    final background = _hovered
+        ? colors.onSurface.withValues(alpha: isDark ? 0.05 : 0.035)
         : (conversation.isPinned
-            ? colors.primary.withValues(alpha: _hovered ? 0.09 : 0.055)
-            : (_hovered
-                ? Color.lerp(colors.surface, colors.primary, 0.03)!
-                : colors.surface));
-
-    final borderColor = _hovered
-        ? colors.primary.withValues(alpha: 0.48)
-        : (conversation.isPinned
-            ? colors.primary.withValues(alpha: 0.36)
-            : colors.outlineVariant.withValues(alpha: isDark ? 0.44 : 0.68));
+              ? colors.onSurface.withValues(alpha: isDark ? 0.025 : 0.018)
+              : Colors.transparent);
+    final muted = colors.onSurfaceVariant;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 150),
+        duration: const Duration(milliseconds: 120),
         curve: Curves.easeOut,
-        decoration: BoxDecoration(
-          color: cardBg,
-          borderRadius: BorderRadius.circular(17),
-          border: Border.all(color: borderColor, width: 1.1),
-          boxShadow: _hovered
-              ? [
-                  BoxShadow(
-                    color: isDark
-                        ? Colors.black.withValues(alpha: 0.25)
-                        : colors.primary.withValues(alpha: 0.07),
-                    blurRadius: 14,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : null,
-        ),
+        decoration: BoxDecoration(color: background, borderRadius: radius),
         child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(17),
+          type: MaterialType.transparency,
           child: InkWell(
-            borderRadius: BorderRadius.circular(17),
+            borderRadius: radius,
             onTap: widget.onOpen,
             child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: 14,
-                vertical: widget.isCompact ? 9.5 : 12.5,
+              padding: EdgeInsets.fromLTRB(
+                10,
+                widget.isCompact ? 7 : 10,
+                4,
+                widget.isCompact ? 7 : 10,
               ),
               child: Row(
                 children: [
-                  Stack(
-                    children: [
-                      CryptoAvatar(
-                        seedKey: seedKey,
-                        title: title,
-                        isGroup: conversation.isGroup,
-                        isCommunity: conversation.isCommunity,
-                        isSavedMessages: conversation.isSavedMessages,
-                        size: widget.isCompact ? 43 : 48,
-                        isBlocked: widget.isBlocked,
-                      ),
-                      if (conversation.isPinned)
-                        Positioned(
-                          right: -1,
-                          bottom: -1,
-                          child: Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: BoxDecoration(
-                              color: colors.primary,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: colors.surface, width: 1.8),
-                            ),
-                            child: Icon(
-                              Icons.push_pin_rounded,
-                              size: 9,
-                              color: colors.onPrimary,
-                            ),
-                          ),
-                        ),
-                    ],
+                  CryptoAvatar(
+                    seedKey: seedKey,
+                    title: title,
+                    isGroup: conversation.isGroup,
+                    isCommunity: conversation.isCommunity,
+                    isSavedMessages: conversation.isSavedMessages,
+                    size: widget.isCompact ? 38 : 44,
+                    isBlocked: widget.isBlocked,
                   ),
-                  const SizedBox(width: 13),
+                  const SizedBox(width: AppSpace.md),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            if (conversation.isMuted) ...[
-                              Icon(
-                                Icons.volume_off_rounded,
-                                size: 13.5,
-                                color: colors.onSurfaceVariant.withValues(alpha: 0.7),
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            if (!conversation.isGroup &&
-                                conversation.isSafetyVerified) ...[
-                              const Icon(
-                                Icons.verified_user_rounded,
-                                size: 13.5,
-                                color: Color(0xFF00DC82),
-                              ),
-                              const SizedBox(width: 4),
-                            ],
-                            if (conversation.isCommunity) ...[
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6.5,
-                                  vertical: 1.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.primary.withValues(alpha: .15),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  'COMUNIDADE',
-                                  style: TextStyle(
-                                    fontSize: 9.0,
-                                    fontWeight: FontWeight.w800,
-                                    color: colors.primary,
-                                    letterSpacing: 0.3,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            Expanded(
+                            Flexible(
                               child: Text(
                                 title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontWeight: hasUnread ? FontWeight.w800 : FontWeight.w700,
-                                  fontSize: widget.isCompact ? 13.8 : 14.8,
-                                  letterSpacing: -0.25,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontSize: widget.isCompact ? 13.5 : 14.5,
+                                  fontWeight: hasUnread
+                                      ? FontWeight.w700
+                                      : FontWeight.w600,
                                 ),
                               ),
                             ),
-                            if (conversation.category.isNotEmpty) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.primary.withValues(alpha: 0.11),
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: colors.primary.withValues(alpha: 0.24),
-                                  ),
-                                ),
-                                child: Text(
-                                  conversation.category,
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: colors.primary,
-                                  ),
-                                ),
+                            if (!conversation.isGroup &&
+                                conversation.isSafetyVerified) ...[
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.verified_rounded,
+                                size: 14,
+                                color: AppTheme.success,
                               ),
                             ],
-                            const SizedBox(width: 8),
+                            if (conversation.isPinned) ...[
+                              const SizedBox(width: 4),
+                              Icon(Icons.push_pin_rounded, size: 13, color: muted),
+                            ],
+                            if (conversation.isMuted) ...[
+                              const SizedBox(width: 4),
+                              Icon(Icons.volume_off_rounded, size: 13, color: muted),
+                            ],
+                            if (conversation.isCommunity) ...[
+                              const SizedBox(width: 6),
+                              const StatusPill(label: 'Comunidade'),
+                            ],
+                            if (conversation.category.isNotEmpty) ...[
+                              const SizedBox(width: 6),
+                              StatusPill(
+                                label: conversation.category,
+                                color: muted,
+                              ),
+                            ],
+                            const Spacer(),
+                            const SizedBox(width: AppSpace.sm),
                             Text(
                               _formatRelativeTime(lastTime),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: hasUnread ? FontWeight.w700 : FontWeight.w500,
-                                color: hasUnread
-                                    ? colors.primary
-                                    : colors.onSurfaceVariant.withValues(alpha: 0.78),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: hasUnread
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                color: hasUnread ? colors.primary : muted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 3),
                         Row(
                           children: [
                             Icon(
@@ -315,7 +240,7 @@ class _ConversationTileState extends State<ConversationTile> {
                               size: 13,
                               color: widget.isBlocked
                                   ? colors.error
-                                  : colors.primary.withValues(alpha: 0.85),
+                                  : muted.withValues(alpha: 0.8),
                             ),
                             const SizedBox(width: 5),
                             Expanded(
@@ -326,65 +251,43 @@ class _ConversationTileState extends State<ConversationTile> {
                                   _subtitlePreview(),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: hasUnread
-                                        ? colors.onSurface
-                                        : colors.onSurfaceVariant.withValues(alpha: 0.88),
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    fontSize: widget.isCompact ? 12 : 12.5,
+                                    height: 1.3,
+                                    color: hasUnread ? colors.onSurface : muted,
                                     fontWeight: hasUnread
-                                        ? FontWeight.w600
+                                        ? FontWeight.w500
                                         : FontWeight.w400,
-                                    fontSize: widget.isCompact ? 11.8 : 12.4,
-                                    height: 1.25,
                                   ),
                                 ),
                               ),
                             ),
                             if (hasUnread) ...[
-                              const SizedBox(width: 8),
+                              const SizedBox(width: AppSpace.sm),
                               Container(
+                                constraints: const BoxConstraints(minWidth: 20),
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 7.5,
+                                  horizontal: 6,
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: colors.primary,
-                                  borderRadius: BorderRadius.circular(999),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: colors.primary.withValues(alpha: 0.35),
-                                      blurRadius: 6,
-                                    ),
-                                  ],
+                                  color: conversation.isMuted
+                                      ? muted.withValues(alpha: 0.5)
+                                      : colors.primary,
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.pill,
+                                  ),
                                 ),
                                 child: Text(
-                                  '${conversation.unreadCount}',
+                                  conversation.unreadCount > 99
+                                      ? '99+'
+                                      : '${conversation.unreadCount}',
+                                  textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 10.5,
-                                    fontWeight: FontWeight.w800,
-                                    color: colors.onPrimary,
-                                  ),
-                                ),
-                              ),
-                            ] else if (conversation.messages.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 1.5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.primary.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: colors.primary.withValues(alpha: 0.18),
-                                  ),
-                                ),
-                                child: Text(
-                                  '${conversation.messages.length}',
-                                  style: TextStyle(
-                                    fontSize: 10,
                                     fontWeight: FontWeight.w700,
-                                    color: colors.primary,
+                                    color: colors.onPrimary,
+                                    height: 1.2,
                                   ),
                                 ),
                               ),
@@ -394,85 +297,79 @@ class _ConversationTileState extends State<ConversationTile> {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 4),
                   if (widget.onManage == null)
-                    Icon(
-                      widget.isBlocked ? Icons.block : Icons.chevron_right_rounded,
-                      color: colors.onSurfaceVariant.withValues(alpha: 0.5),
-                      size: 18,
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Icon(
+                        widget.isBlocked
+                            ? Icons.block
+                            : Icons.chevron_right_rounded,
+                        color: muted.withValues(alpha: 0.5),
+                        size: 18,
+                      ),
                     )
                   else
-                    PopupMenuButton<String>(
-                      tooltip: 'Gerenciar conversa',
-                      icon: Icon(
-                        widget.isBlocked ? Icons.block : Icons.more_vert_rounded,
-                        size: 20,
-                        color: colors.onSurfaceVariant,
-                      ),
-                      onSelected: widget.onManage,
-                      itemBuilder: (_) => [
-                        PopupMenuItem(
-                          value: 'pin',
-                          child: Row(
-                            children: [
-                              Icon(
-                                conversation.isPinned
-                                    ? Icons.push_pin_rounded
-                                    : Icons.push_pin_outlined,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                conversation.isPinned
-                                    ? 'Desafixar conversa'
-                                    : 'Fixar conversa',
-                              ),
-                            ],
-                          ),
+                    AnimatedOpacity(
+                      duration: const Duration(milliseconds: 120),
+                      opacity: _hovered || widget.isBlocked ? 1 : 0.55,
+                      child: PopupMenuButton<String>(
+                        tooltip: 'Gerenciar conversa',
+                        icon: Icon(
+                          widget.isBlocked
+                              ? Icons.block
+                              : Icons.more_horiz_rounded,
+                          size: 19,
+                          color: muted,
                         ),
-                        PopupMenuItem(
-                          value: 'mute',
-                          child: Row(
-                            children: [
-                              Icon(
-                                conversation.isMuted
-                                    ? Icons.volume_up_outlined
-                                    : Icons.volume_off_outlined,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 10),
-                              Text(
-                                conversation.isMuted
-                                    ? 'Reativar notificações'
-                                    : 'Silenciar conversa',
-                              ),
-                            ],
+                        onSelected: widget.onManage,
+                        itemBuilder: (_) => [
+                          _menuItem(
+                            'pin',
+                            conversation.isPinned
+                                ? Icons.push_pin_rounded
+                                : Icons.push_pin_outlined,
+                            conversation.isPinned
+                                ? 'Desafixar conversa'
+                                : 'Fixar conversa',
                           ),
-                        ),
-                        if (conversation.isGroup)
-                          const PopupMenuItem(
-                            value: 'share',
-                            child: Text('Copiar convite do grupo'),
+                          _menuItem(
+                            'mute',
+                            conversation.isMuted
+                                ? Icons.volume_up_outlined
+                                : Icons.volume_off_outlined,
+                            conversation.isMuted
+                                ? 'Reativar notificações'
+                                : 'Silenciar conversa',
                           ),
-                        if (conversation.isGroup)
-                          const PopupMenuItem(
-                            value: 'rename',
-                            child: Text('Renomear grupo'),
-                          ),
-                        if (!conversation.isCommunity)
-                          PopupMenuItem(
-                            value: 'category',
-                            child: Text(
+                          if (conversation.isGroup)
+                            _menuItem(
+                              'share',
+                              Icons.link_rounded,
+                              'Copiar convite do grupo',
+                            ),
+                          if (conversation.isGroup)
+                            _menuItem(
+                              'rename',
+                              Icons.edit_outlined,
+                              'Renomear grupo',
+                            ),
+                          if (!conversation.isCommunity)
+                            _menuItem(
+                              'category',
+                              Icons.label_outline_rounded,
                               conversation.category.isEmpty
                                   ? 'Definir categoria'
                                   : 'Alterar categoria',
                             ),
+                          const PopupMenuDivider(),
+                          _menuItem(
+                            'delete',
+                            Icons.delete_outline_rounded,
+                            'Excluir conversa local',
+                            color: colors.error,
                           ),
-                        const PopupMenuItem(
-                          value: 'delete',
-                          child: Text('Excluir conversa local'),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                 ],
               ),
@@ -482,4 +379,20 @@ class _ConversationTileState extends State<ConversationTile> {
       ),
     );
   }
+
+  PopupMenuItem<String> _menuItem(
+    String value,
+    IconData icon,
+    String label, {
+    Color? color,
+  }) => PopupMenuItem(
+    value: value,
+    child: Row(
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 10),
+        Text(label, style: color == null ? null : TextStyle(color: color)),
+      ],
+    ),
+  );
 }

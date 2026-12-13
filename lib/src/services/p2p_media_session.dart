@@ -2,136 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:nexora/src/services/p2p_media_configuration.dart';
 import 'package:uuid/uuid.dart';
 
-enum P2PCallState {
-  idle,
-  outgoing,
-  incoming,
-  connecting,
-  active,
-}
-
-/// Presets de qualidade de vídeo para chamadas e streaming de tela.
-/// Permite resolução nativa até 4K (3840×2160) @ 60 FPS com bitrate de até 35 Mbps
-/// para todos os usuários sem restrições ou paywall.
-enum VideoStreamPreset {
-  ultra4k60(
-    id: '4k60',
-    label: '4K Ultra HD • 60 FPS',
-    shortLabel: '4K@60',
-    badge: '💎 4K UHD 60fps',
-    width: 3840,
-    height: 2160,
-    frameRate: 60,
-    bitrateKbps: 35000,
-    minBitrateKbps: 8000,
-    startBitrateKbps: 18000,
-  ),
-  ultra4k30(
-    id: '4k30',
-    label: '4K Ultra HD • 30 FPS',
-    shortLabel: '4K@30',
-    badge: '💎 4K UHD 30fps',
-    width: 3840,
-    height: 2160,
-    frameRate: 30,
-    bitrateKbps: 22000,
-    minBitrateKbps: 6000,
-    startBitrateKbps: 14000,
-  ),
-  quad2k60(
-    id: '2k60',
-    label: '2K Quad HD • 60 FPS',
-    shortLabel: '2K@60',
-    badge: '⚡ 2K QHD 60fps',
-    width: 2560,
-    height: 1440,
-    frameRate: 60,
-    bitrateKbps: 16000,
-    minBitrateKbps: 4000,
-    startBitrateKbps: 10000,
-  ),
-  fullHd60(
-    id: '1080p60',
-    label: 'Full HD • 60 FPS',
-    shortLabel: '1080p@60',
-    badge: '🚀 1080p 60fps',
-    width: 1920,
-    height: 1080,
-    frameRate: 60,
-    bitrateKbps: 9000,
-    minBitrateKbps: 3000,
-    startBitrateKbps: 6000,
-  ),
-  fullHd30(
-    id: '1080p30',
-    label: 'Full HD • 30 FPS',
-    shortLabel: '1080p@30',
-    badge: 'HD 1080p',
-    width: 1920,
-    height: 1080,
-    frameRate: 30,
-    bitrateKbps: 5000,
-    minBitrateKbps: 2000,
-    startBitrateKbps: 3500,
-  ),
-  hd30(
-    id: '720p30',
-    label: 'HD • 30 FPS',
-    shortLabel: '720p@30',
-    badge: 'HD 720p',
-    width: 1280,
-    height: 720,
-    frameRate: 30,
-    bitrateKbps: 2500,
-    minBitrateKbps: 1000,
-    startBitrateKbps: 1800,
-  ),
-  economy(
-    id: '480p24',
-    label: 'Econômico • 24 FPS',
-    shortLabel: '480p@24',
-    badge: 'SD 480p',
-    width: 854,
-    height: 480,
-    frameRate: 24,
-    bitrateKbps: 1000,
-    minBitrateKbps: 400,
-    startBitrateKbps: 800,
-  );
-
-  const VideoStreamPreset({
-    required this.id,
-    required this.label,
-    required this.shortLabel,
-    required this.badge,
-    required this.width,
-    required this.height,
-    required this.frameRate,
-    required this.bitrateKbps,
-    required this.minBitrateKbps,
-    required this.startBitrateKbps,
-  });
-
-  final String id;
-  final String label;
-  final String shortLabel;
-  final String badge;
-  final int width;
-  final int height;
-  final int frameRate;
-  final int bitrateKbps;
-  final int minBitrateKbps;
-  final int startBitrateKbps;
-
-  static VideoStreamPreset fromId(String id) {
-    for (final preset in values) {
-      if (preset.id == id) return preset;
-    }
-    return VideoStreamPreset.ultra4k60;
-  }
-}
+export 'package:nexora/src/services/p2p_media_configuration.dart'
+    show P2PCallState, VideoStreamPreset;
 
 /// Manages P2P Voice, Video, and Screen-Streaming media tracks and signaling.
 /// Allows the user to independently toggle microphone, camera, and screen sharing
@@ -237,69 +112,8 @@ class P2PMediaSession {
   }
 
   String _prepareSdp(String rawSdp) {
-    final optimized = optimizeSdpForStreaming(rawSdp, _currentPreset);
+    final optimized = P2PMediaSdp.optimize(rawSdp, _currentPreset);
     return transformSdp(optimized);
-  }
-
-  /// Otimiza o SDP do WebRTC para alocar até 35-40 Mbps de largura de banda para 4K@60fps
-  /// e ajustar os limites dos codecs H264/VP8/VP9/AV1.
-  static String optimizeSdpForStreaming(String sdp, VideoStreamPreset preset) {
-    final lines = sdp.split('\r\n');
-    final result = <String>[];
-    bool inVideo = false;
-
-    for (int i = 0; i < lines.length; i++) {
-      final line = lines[i];
-
-      if (line.startsWith('m=audio')) {
-        inVideo = false;
-        result.add(line);
-        result.add('b=AS:128');
-        result.add('b=TIAS:128000');
-        continue;
-      } else if (line.startsWith('m=video')) {
-        inVideo = true;
-        result.add(line);
-        // Injeta limites de bandwidth logo abaixo da declaração m=video
-        result.add('b=AS:${preset.bitrateKbps}');
-        result.add('b=TIAS:${preset.bitrateKbps * 1000}');
-        continue;
-      }
-
-      if (inVideo && (line.startsWith('b=AS:') || line.startsWith('b=TIAS:'))) {
-        continue;
-      }
-
-      if (inVideo && line.startsWith('a=fmtp:')) {
-        final maxMbps = (preset.width * preset.height * preset.frameRate) ~/ 256;
-        final maxFs = (preset.width * preset.height) ~/ 256;
-        var modifiedFmtp = line;
-        if (!modifiedFmtp.contains('x-google-min-bitrate')) {
-          modifiedFmtp += ';x-google-min-bitrate=${preset.minBitrateKbps}';
-        }
-        if (!modifiedFmtp.contains('x-google-start-bitrate')) {
-          modifiedFmtp += ';x-google-start-bitrate=${preset.startBitrateKbps}';
-        }
-        if (!modifiedFmtp.contains('x-google-max-bitrate')) {
-          modifiedFmtp += ';x-google-max-bitrate=${preset.bitrateKbps}';
-        }
-        if (!modifiedFmtp.contains('max-fps')) {
-          modifiedFmtp += ';max-fps=${preset.frameRate}';
-        }
-        if (!modifiedFmtp.contains('max-fs')) {
-          modifiedFmtp += ';max-fs=$maxFs';
-        }
-        if (!modifiedFmtp.contains('max-mbps')) {
-          modifiedFmtp += ';max-mbps=$maxMbps';
-        }
-        result.add(modifiedFmtp);
-        continue;
-      }
-
-      result.add(line);
-    }
-
-    return result.join('\r\n');
   }
 
   Future<void> _applyPresetToSender(
@@ -536,7 +350,8 @@ class P2PMediaSession {
         _localStream = stream;
         if (initiallyMuted) {
           _isAudioMuted = true;
-          for (final track in stream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
+          for (final track
+              in stream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
             track.enabled = false;
           }
         }
@@ -598,7 +413,8 @@ class P2PMediaSession {
       _localStream = stream;
       if (initiallyMuted) {
         _isAudioMuted = true;
-        for (final track in stream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
+        for (final track
+            in stream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
           track.enabled = false;
         }
       }
