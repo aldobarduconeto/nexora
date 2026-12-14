@@ -1,18 +1,18 @@
 import 'dart:convert';
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:nexora/src/utils/app_text.dart';
+import 'package:nexora/src/utils/qr_code.dart';
 import 'package:nexora/src/models/seting.dart';
+import 'package:nexora/src/utils/app_locale.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:nexora/src/services/app_lock_service.dart';
 import 'package:nexora/src/services/local_data_service.dart';
 import 'package:nexora/src/services/notification_service.dart';
 import 'package:nexora/src/services/permission_service.dart';
-import 'package:nexora/src/services/scheduled_message_service.dart';
 import 'package:nexora/src/services/settings_services.dart';
-import 'package:nexora/src/utils/app_locale.dart';
-import 'package:nexora/src/utils/app_text.dart';
-import 'package:nexora/src/utils/qr_code.dart';
+import 'package:nexora/src/services/scheduled_message_service.dart';
 import 'package:nexora/src/views/device_mirror_host_view.dart';
 import 'package:nexora/src/views/device_mirror_receive_view.dart';
 import 'package:nexora/src/views/welcome_permissions_view.dart';
@@ -37,6 +37,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final _notifications = NotificationService.instance;
   final _scheduled = ScheduledMessageService.instance;
   final _appLock = AppLockService.instance;
+  late final Future<PackageInfo> _packageInfo;
 
   String _searchQuery = '';
   String _selectedCategory = 'all';
@@ -66,6 +67,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    _packageInfo = PackageInfo.fromPlatform();
     _settings.addListener(_refresh);
     _user.addListener(_refresh);
     _permissions.addListener(_refresh);
@@ -1893,9 +1895,19 @@ class _SettingsPageState extends State<SettingsPage> {
                           ListTile(
                             leading: const BrandMark(size: 32),
                             title: const Text('Nexora - Comunicação Direta e Privada'),
-                            subtitle: const Text(
-                              'Versão 1.0.0 (Build Release) • Totalmente Seguro & Privado',
-                              style: TextStyle(fontSize: 12),
+                            subtitle: FutureBuilder<PackageInfo>(
+                              future: _packageInfo,
+                              builder: (context, snapshot) {
+                                final version = snapshot.hasError
+                                    ? 'Versão indisponível'
+                                    : snapshot.hasData
+                                        ? 'Versão ${snapshot.data!.version} • Totalmente Seguro & Privado'
+                                        : 'Carregando versão...';
+                                return Text(
+                                  version,
+                                  style: const TextStyle(fontSize: 12),
+                                );
+                              },
                             ),
                           ),
                         ],

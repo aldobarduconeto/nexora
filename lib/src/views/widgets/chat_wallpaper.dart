@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:nexora/src/views/widgets/app_theme.dart';
 
 /// Widget de plano de fundo procedural para a tela de chat.
 /// Suporta os estilos: 'none', 'aurora', 'mesh', 'hex', 'grid', 'dots'.
@@ -15,13 +16,18 @@ class ChatWallpaperBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (wallpaperStyle == 'none') return child;
+    final theme = Theme.of(context);
+    final background = AppTheme.chatBackground(theme);
+    if (wallpaperStyle == 'none') {
+      return ColoredBox(color: background, child: child);
+    }
 
-    final colors = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
 
     return Stack(
       children: [
+        Positioned.fill(child: ColoredBox(color: background)),
         Positioned.fill(
           child: IgnorePointer(
             child: CustomPaint(

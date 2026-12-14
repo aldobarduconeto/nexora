@@ -57,6 +57,10 @@ jobs:
       - name: Checkout do código
         uses: actions/checkout@v4
 
+      - name: Instalar unzip (necessário para o flutter-action)
+        shell: powershell
+        run: choco install unzip -y --no-progress
+
       - name: Configurar Flutter
         uses: subosito/flutter-action@v2
         with:

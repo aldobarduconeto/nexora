@@ -73,7 +73,11 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
         builder: (context) => AlertDialog(
           title: Row(
             children: [
-              const Icon(Icons.qr_code_2_rounded, size: 26, color: Colors.tealAccent),
+              const Icon(
+                Icons.qr_code_2_rounded,
+                size: 26,
+                color: AppTheme.communityAccent,
+              ),
               const SizedBox(width: 10),
               Flexible(child: Text('Convite: ${community.title}')),
             ],
@@ -342,7 +346,11 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.tag_rounded, color: colors.primary, size: 20),
+                          Icon(
+                            Icons.tag_rounded,
+                            color: AppTheme.communityAccent,
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
                           Text(
                             'Canais de Tópicos (${channels.length})',
@@ -371,7 +379,11 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
                         final isOnly = channels.length <= 1;
                         return ListTile(
                           dense: true,
-                          leading: Icon(Icons.tag_rounded, size: 18, color: colors.primary),
+                          leading: Icon(
+                            Icons.tag_rounded,
+                            size: 18,
+                            color: AppTheme.communityAccent,
+                          ),
                           title: Text('#$ch', style: const TextStyle(fontWeight: FontWeight.w600)),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -473,7 +485,11 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.people_outline_rounded, color: colors.primary, size: 20),
+                          Icon(
+                            Icons.people_outline_rounded,
+                            color: AppTheme.communityAccent,
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
                           Text(
                             'Membros (${comm.participantIds.length})',
@@ -524,10 +540,19 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                   decoration: BoxDecoration(
-                                    color: const Color(0xFF00DC82).withValues(alpha: 0.2),
+                                    color: AppTheme.communityAccent.withValues(
+                                      alpha: 0.14,
+                                    ),
                                     borderRadius: BorderRadius.circular(4),
                                   ),
-                                  child: const Text('Admin', style: TextStyle(fontSize: 10, color: Colors.tealAccent, fontWeight: FontWeight.bold)),
+                                  child: const Text(
+                                    'Admin',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: AppTheme.communityAccent,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
                                 ),
                             ],
                           ),
@@ -566,7 +591,10 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
 
                   // Seção: Ações e Convite
                   ListTile(
-                    leading: const Icon(Icons.qr_code_2_rounded, color: Colors.tealAccent),
+                    leading: const Icon(
+                      Icons.qr_code_2_rounded,
+                      color: AppTheme.communityAccent,
+                    ),
                     title: const Text('Código de Convite & QR Code'),
                     subtitle: const Text('Exibir QR Code e código para novos membros'),
                     trailing: const Icon(Icons.chevron_right_rounded),
@@ -1112,13 +1140,13 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
                           width: 64,
                           height: 64,
                           decoration: BoxDecoration(
-                            color: colors.primaryContainer.withValues(alpha: .4),
+                            color: AppTheme.communityAccent.withValues(alpha: .12),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
                             Icons.hub_outlined,
                             size: 32,
-                            color: colors.primary,
+                            color: AppTheme.communityAccent,
                           ),
                         ),
                         const SizedBox(height: 18),
@@ -1219,7 +1247,7 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
                                               Icon(
                                                 Icons.push_pin_rounded,
                                                 size: 13,
-                                                color: colors.primary,
+                                                color: AppTheme.communityAccent,
                                               ),
                                               const SizedBox(width: 4),
                                             ],
@@ -1250,12 +1278,13 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
                                                 vertical: 2.5,
                                               ),
                                               decoration: BoxDecoration(
-                                                color: colors.primary
+                                                color: AppTheme.communityAccent
                                                     .withValues(alpha: .12),
                                                 borderRadius:
                                                     BorderRadius.circular(6),
                                                 border: Border.all(
-                                                  color: colors.primary.withValues(alpha: 0.25),
+                                                  color: AppTheme.communityAccent
+                                                      .withValues(alpha: 0.25),
                                                   width: 1,
                                                 ),
                                               ),
@@ -1264,7 +1293,7 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
                                                 style: TextStyle(
                                                   fontSize: 9,
                                                   fontWeight: FontWeight.w800,
-                                                  color: colors.primary,
+                                                  color: AppTheme.communityAccent,
                                                   letterSpacing: 0.4,
                                                 ),
                                               ),
@@ -1309,7 +1338,11 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
                                         value: 'settings',
                                         child: Row(
                                           children: [
-                                            Icon(Icons.tune_rounded, size: 18, color: Colors.tealAccent),
+                                            Icon(
+                                              Icons.tune_rounded,
+                                              size: 18,
+                                              color: AppTheme.communityAccent,
+                                            ),
                                             SizedBox(width: 10),
                                             Text('Opções da Comunidade', style: TextStyle(fontWeight: FontWeight.bold)),
                                           ],
@@ -1460,7 +1493,7 @@ class _CommunitiesPageState extends State<CommunitiesPage> {
                                         Icon(
                                           Icons.tag_rounded,
                                           size: 12,
-                                          color: colors.primary,
+                                          color: AppTheme.communityAccent,
                                         ),
                                         const SizedBox(width: 3),
                                         Text(

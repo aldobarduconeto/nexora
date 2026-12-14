@@ -11,7 +11,7 @@ abstract final class IdentityProtocol {
     }
     final bytes = base64Decode(raw);
     if (bytes.length != 32 || bytes.every((b) => b == 0)) {
-      throw const FormatsssException(
+      throw const FormatException(
         'Informe uma chave pública Ed25519 Base64 de 32 bytes.',
       );
     }

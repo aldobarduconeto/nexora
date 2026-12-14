@@ -660,7 +660,6 @@ class _HomePageState extends State<HomePage> {
   Widget _buildFilterChip(String id, String label, IconData icon, int count) =>
       FilterPill(
         label: label,
-        icon: icon,
         count: count,
         selected: _chatFilter == id,
         onTap: () => setState(() => _chatFilter = id),
@@ -861,26 +860,22 @@ class _HomePageState extends State<HomePage> {
             return b.updatedAt.compareTo(a.updatedAt);
           });
 
-    return PageFrame(
+    return Stack(
+      children: [
+        PageFrame(
       child: CustomScrollView(
         slivers: [
           SliverPadding(
-            padding: EdgeInsets.fromLTRB(gutter, AppSpace.xl, gutter, 0),
+            padding: EdgeInsets.fromLTRB(gutter, AppSpace.lg, gutter, 0),
             sliver: SliverList.list(
               children: [
                 PageHeading(
                   title: 'Conversas',
-                  description: 'Mensagens P2P com criptografia de ponta a ponta.',
                   actions: [
-                    FilledButton.icon(
-                      onPressed: _create,
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Nova conversa'),
-                    ),
-                    OutlinedButton.icon(
+                    IconButton(
+                      tooltip: 'Novo grupo',
                       onPressed: _createGroup,
-                      icon: const Icon(Icons.group_add_outlined, size: 18),
-                      label: const Text('Grupo'),
+                      icon: const Icon(Icons.group_add_outlined, size: 22),
                     ),
                     PopupMenuButton<VoidCallback>(
                       tooltip: 'Mais ações',
@@ -928,12 +923,12 @@ class _HomePageState extends State<HomePage> {
                       ],
                       child: const SizedBox.square(
                         dimension: 40,
-                        child: Icon(Icons.more_horiz_rounded, size: 20),
+                        child: Icon(Icons.more_vert_rounded, size: 22),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: AppSpace.xl - 4),
+                const SizedBox(height: AppSpace.lg),
                 if (user.publicKey.isNotEmpty) ...[
                   _buildIdentityStrip(context),
                   const SizedBox(height: AppSpace.md),
@@ -941,8 +936,8 @@ class _HomePageState extends State<HomePage> {
                 TextField(
                   controller: _searchController,
                   decoration: InputDecoration(
-                    hintText: 'Buscar conversas',
-                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                    hintText: 'Pesquisar',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 21),
                     suffixIcon: _query.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.close_rounded, size: 17),
@@ -960,21 +955,21 @@ class _HomePageState extends State<HomePage> {
                   child: Row(
                     children: [
                       _buildFilterChip('all', 'Todas', Icons.inbox_outlined, totalCount),
-                      const SizedBox(width: AppSpace.xs),
+                      const SizedBox(width: AppSpace.sm),
                       _buildFilterChip(
                         'direct',
                         'Contatos',
                         Icons.person_outline_rounded,
                         directCount,
                       ),
-                      const SizedBox(width: AppSpace.xs),
+                      const SizedBox(width: AppSpace.sm),
                       _buildFilterChip(
                         'groups',
                         'Grupos',
                         Icons.groups_outlined,
                         groupsCount,
                       ),
-                      const SizedBox(width: AppSpace.xs),
+                      const SizedBox(width: AppSpace.sm),
                       _buildFilterChip(
                         'pinned',
                         'Fixadas e novas',
@@ -1009,7 +1004,7 @@ class _HomePageState extends State<HomePage> {
             )
           else
             SliverPadding(
-              padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 32),
+              padding: EdgeInsets.fromLTRB(gutter - 8, 0, gutter - 8, 96),
               sliver: SliverList.builder(
                 itemCount: conversations.length,
                 findChildIndexCallback: (Key key) {
@@ -1025,7 +1020,7 @@ class _HomePageState extends State<HomePage> {
                       _settings.settings.layoutDensity == 'compact';
                   return Padding(
                     key: ValueKey('conv_${conversations[index].id}'),
-                    padding: EdgeInsets.only(bottom: isCompact ? 1 : 2),
+                    padding: EdgeInsets.zero,
                     child: ConversationTile(
                       conversation: conversations[index],
                       displayName: _service.conversationName(
@@ -1045,6 +1040,18 @@ class _HomePageState extends State<HomePage> {
             ),
         ],
       ),
+        ),
+        Positioned(
+          right: gutter,
+          bottom: gutter,
+          child: FloatingActionButton(
+            heroTag: 'home_new_conversation',
+            tooltip: 'Nova conversa',
+            onPressed: _create,
+            child: const Icon(Icons.add_comment_rounded),
+          ),
+        ),
+      ],
     );
   }
 }

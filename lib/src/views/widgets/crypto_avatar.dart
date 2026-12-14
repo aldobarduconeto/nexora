@@ -1,4 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:nexora/src/views/widgets/app_theme.dart';
+
+/// Cor do indicador de presença online.
+abstract final class AppOnline {
+  static const color = Color(0xFF25D366);
+}
 
 /// Avatar procedural derivado deterministicamente da chave pública ou identificador.
 class CryptoAvatar extends StatelessWidget {
@@ -38,15 +44,9 @@ class CryptoAvatar extends StatelessWidget {
             width: dotSize,
             height: dotSize,
             decoration: BoxDecoration(
-              color: const Color(0xFF00DC82),
+              color: AppOnline.color,
               shape: BoxShape.circle,
               border: Border.all(color: surface, width: 2),
-              boxShadow: [
-                BoxShadow(
-                  color: const Color(0xFF00DC82).withValues(alpha: 0.5),
-                  blurRadius: 5,
-                ),
-              ],
             ),
           ),
         ),
@@ -64,7 +64,7 @@ class CryptoAvatar extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           color: colors.errorContainer.withValues(alpha: .5),
-          borderRadius: BorderRadius.circular(size * .32),
+          shape: BoxShape.circle,
           border: Border.all(color: colors.error.withValues(alpha: .4)),
         ),
         alignment: Alignment.center,
@@ -85,8 +85,7 @@ class CryptoAvatar extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(size * .32),
-          border: Border.all(color: colors.primary.withValues(alpha: .4)),
+          shape: BoxShape.circle,
         ),
         alignment: Alignment.center,
         child: Icon(
@@ -106,27 +105,24 @@ class CryptoAvatar extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               colors: [
-                colors.primary,
-                Color.lerp(colors.primary, colors.tertiary, 0.38) ?? colors.primary,
+                AppTheme.communityAccent,
+                Color.lerp(
+                      AppTheme.communityAccent,
+                      const Color(0xFF9B59F6),
+                      0.38,
+                    ) ??
+                    AppTheme.communityAccent,
               ],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
-            borderRadius: BorderRadius.circular(size * .32),
-            border: Border.all(color: Colors.white.withValues(alpha: .22)),
-            boxShadow: [
-              BoxShadow(
-                color: colors.primary.withValues(alpha: .28),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
-              ),
-            ],
+            shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
           child: Icon(
             Icons.hub_rounded,
             size: size * .48,
-            color: colors.onPrimary,
+            color: Colors.white,
           ),
         ),
       );
@@ -147,8 +143,7 @@ class CryptoAvatar extends StatelessWidget {
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),
-            borderRadius: BorderRadius.circular(size * .32),
-            border: Border.all(color: colors.primary.withValues(alpha: .35)),
+            shape: BoxShape.circle,
           ),
           alignment: Alignment.center,
           child: Icon(
@@ -165,8 +160,8 @@ class CryptoAvatar extends StatelessWidget {
     final hueA = hash % 360;
     final hueB = (hueA + 44) % 360;
 
-    final colorA = HSLColor.fromAHSL(0.92, hueA.toDouble(), 0.68, 0.44).toColor();
-    final colorB = HSLColor.fromAHSL(0.92, hueB.toDouble(), 0.72, 0.33).toColor();
+    final colorA = HSLColor.fromAHSL(1, hueA.toDouble(), 0.55, 0.52).toColor();
+    final colorB = HSLColor.fromAHSL(1, hueB.toDouble(), 0.6, 0.42).toColor();
 
     final cleanTitle = title.trim();
     String initials = '?';
@@ -192,27 +187,16 @@ class CryptoAvatar extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(size * .32),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.24),
-            width: 1.2,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: colorA.withValues(alpha: 0.28),
-              blurRadius: 9,
-              offset: const Offset(0, 2.5),
-            ),
-          ],
+          shape: BoxShape.circle,
         ),
         alignment: Alignment.center,
         child: Text(
           initials,
           style: TextStyle(
             color: Colors.white,
-            fontSize: initials.length > 1 ? size * .36 : size * .44,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
+            fontSize: initials.length > 1 ? size * .36 : size * .42,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 0,
           ),
         ),
       ),

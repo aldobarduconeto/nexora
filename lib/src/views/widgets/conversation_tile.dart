@@ -152,10 +152,10 @@ class _ConversationTileState extends State<ConversationTile> {
             onTap: widget.onOpen,
             child: Padding(
               padding: EdgeInsets.fromLTRB(
-                10,
-                widget.isCompact ? 7 : 10,
+                12,
+                widget.isCompact ? 8 : 11,
                 4,
-                widget.isCompact ? 7 : 10,
+                widget.isCompact ? 8 : 11,
               ),
               child: Row(
                 children: [
@@ -165,10 +165,10 @@ class _ConversationTileState extends State<ConversationTile> {
                     isGroup: conversation.isGroup,
                     isCommunity: conversation.isCommunity,
                     isSavedMessages: conversation.isSavedMessages,
-                    size: widget.isCompact ? 38 : 44,
+                    size: widget.isCompact ? 42 : 50,
                     isBlocked: widget.isBlocked,
                   ),
-                  const SizedBox(width: AppSpace.md),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -181,10 +181,9 @@ class _ConversationTileState extends State<ConversationTile> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.titleSmall?.copyWith(
-                                  fontSize: widget.isCompact ? 13.5 : 14.5,
-                                  fontWeight: hasUnread
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
+                                  fontSize: widget.isCompact ? 14.5 : 16,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0,
                                 ),
                               ),
                             ),
@@ -207,7 +206,10 @@ class _ConversationTileState extends State<ConversationTile> {
                             ],
                             if (conversation.isCommunity) ...[
                               const SizedBox(width: 6),
-                              const StatusPill(label: 'Comunidade'),
+                              const StatusPill(
+                                label: 'Comunidade',
+                                color: AppTheme.communityAccent,
+                              ),
                             ],
                             if (conversation.category.isNotEmpty) ...[
                               const SizedBox(width: 6),
@@ -221,9 +223,10 @@ class _ConversationTileState extends State<ConversationTile> {
                             Text(
                               _formatRelativeTime(lastTime),
                               style: theme.textTheme.labelMedium?.copyWith(
+                                fontSize: 12,
                                 fontWeight: hasUnread
                                     ? FontWeight.w600
-                                    : FontWeight.w500,
+                                    : FontWeight.w400,
                                 color: hasUnread ? colors.primary : muted,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
@@ -232,12 +235,12 @@ class _ConversationTileState extends State<ConversationTile> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 3),
+                        const SizedBox(height: 4),
                         Row(
                           children: [
                             Icon(
                               _previewIcon(),
-                              size: 13,
+                              size: 15,
                               color: widget.isBlocked
                                   ? colors.error
                                   : muted.withValues(alpha: 0.8),
@@ -252,12 +255,10 @@ class _ConversationTileState extends State<ConversationTile> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodySmall?.copyWith(
-                                    fontSize: widget.isCompact ? 12 : 12.5,
+                                    fontSize: widget.isCompact ? 13 : 14,
                                     height: 1.3,
-                                    color: hasUnread ? colors.onSurface : muted,
-                                    fontWeight: hasUnread
-                                        ? FontWeight.w500
-                                        : FontWeight.w400,
+                                    color: muted,
+                                    fontWeight: FontWeight.w400,
                                   ),
                                 ),
                               ),
@@ -265,10 +266,13 @@ class _ConversationTileState extends State<ConversationTile> {
                             if (hasUnread) ...[
                               const SizedBox(width: AppSpace.sm),
                               Container(
-                                constraints: const BoxConstraints(minWidth: 20),
+                                constraints: const BoxConstraints(
+                                  minWidth: 22,
+                                  minHeight: 22,
+                                ),
+                                alignment: Alignment.center,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 6,
-                                  vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
                                   color: conversation.isMuted
@@ -284,9 +288,11 @@ class _ConversationTileState extends State<ConversationTile> {
                                       : '${conversation.unreadCount}',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
-                                    fontSize: 10.5,
+                                    fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
-                                    color: colors.onPrimary,
+                                    color: conversation.isMuted
+                                        ? colors.surface
+                                        : colors.onPrimary,
                                     height: 1.2,
                                   ),
                                 ),

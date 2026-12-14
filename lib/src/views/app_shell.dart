@@ -289,7 +289,7 @@ class _AppShellState extends State<AppShell> {
                     border: Border(
                       top: BorderSide(
                         color: Theme.of(context).colorScheme.outlineVariant
-                            .withValues(alpha: 0.7),
+                            .withValues(alpha: 0.4),
                       ),
                     ),
                   ),
@@ -311,8 +311,8 @@ class _AppShellState extends State<AppShell> {
                         label: AppText.communities.of(context),
                       ),
                       NavigationDestination(
-                        icon: const Icon(Icons.tune_rounded),
-                        selectedIcon: const Icon(Icons.tune_rounded),
+                        icon: const Icon(Icons.settings_outlined),
+                        selectedIcon: const Icon(Icons.settings_rounded),
                         label: AppText.settings.of(context),
                       ),
                     ],
@@ -504,7 +504,8 @@ class _ModernActivityRail extends StatelessWidget {
             label: Text(AppText.communities.of(context)),
           ),
           NavigationRailDestination(
-            icon: const Icon(Icons.tune_rounded),
+            icon: const Icon(Icons.settings_outlined),
+            selectedIcon: const Icon(Icons.settings_rounded),
             label: Text(AppText.settings.of(context)),
           ),
         ],
